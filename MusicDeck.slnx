@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MusicDeck/MusicDeck.csproj" />
+  <Project Path="MusicDeck.Tests/MusicDeck.Tests.csproj" />
+</Solution>

@@ -1,0 +1,47 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>WinExe</OutputType>
+		<TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+		<SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<SelfContained>false</SelfContained>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<UseWPF>true</UseWPF>
+		<!-- WinForms only for the tray icon (NotifyIcon) -->
+		<UseWindowsForms>true</UseWindowsForms>
+		<ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+		<StartupObject>MusicDeck.Program</StartupObject>
+		<Version>0.1.0</Version>
+		<PublishSingleFile>true</PublishSingleFile>
+		<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+		<DebugType Condition="'$(Configuration)'=='Release'">none</DebugType>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Using Remove="System.Windows.Forms" />
+		<Using Remove="System.Drawing" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Resource Include="Assets\icon.ico" />
+		<Resource Include="Assets\icon-256.png" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="MusicDeck.Tests" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- playback (Media Foundation decoders, WASAPI output) and tags/lyrics/covers -->
+		<PackageReference Include="NAudio" Version="2.2.1" />
+		<PackageReference Include="TagLibSharp" Version="2.3.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- the phone link (Kestrel) -->
+		<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
+
+</Project>
