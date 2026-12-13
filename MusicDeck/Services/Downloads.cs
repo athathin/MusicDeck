@@ -97,6 +97,41 @@ internal static partial class Downloads
         return added;
     }
 
+    /// <summary>A download still waiting its turn is dropped (true); one under way finishes.</summary>
+    public static bool Cancel(string streamId)
+    {
+        lock (Gate)
+        {
+            if (States.GetValueOrDefault(streamId) != "queued") return false;
+            var rest = Waiting.Where(w => w.StreamId != streamId).ToList();
+            Waiting.Clear();
+            foreach (var w in rest) Waiting.Enqueue(w);
+            States.Remove(streamId);
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>The saved download a song is: a file in the Downloads folder, or a streamed song that was saved. Null when neither.</summary>
+    public static string? SavedFile(Song song)
+    {
+        var path = song.IsStream ? FileFor(song) : song.Id;
+        return path is not null && File.Exists(path) && SavedLinks.Relative(Folder, path) is not null ? path : null;
+    }
+
+    /// <summary>
+    /// Removes a saved download: the file (and its lyrics) go to the Recycle Bin. Playlists that had the song play its stream
+    /// again (<see cref="SavedLinks"/>). Throws like File.Delete when the file can't go (playing, open elsewhere).
+    /// </summary>
+    public static void Remove(string path)
+    {
+        Paths.Recycle(path);
+        var lrc = Path.ChangeExtension(path, ".lrc");
+        try { if (File.Exists(lrc)) Paths.Recycle(lrc); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException) { Log.Write($"Lyrics {lrc}: {e.Message}"); }
+        Changed?.Invoke();
+    }
+
     private static async Task Work()
     {
         while (true)

@@ -153,6 +153,8 @@ internal sealed class SongList
         var streams = songs.Where(x => x.IsStream).ToList();
         if (streams.Count > 0 && Streaming.Ready)
             menu.Items.Add(Ui.Item(streams.Count == 1 ? "Download" : $"Download {streams.Count} songs", () => StartDownloads(streams), glyph: "\uE896"));
+        if (songs.Count == 1)
+            foreach (var item in DownloadItems(songs[0], Window.GetWindow(Box) ?? Application.Current.MainWindow!)) menu.Items.Add(item);
         if (ExtraMenu is not null)
         {
             var extra = ExtraMenu(songs, indexes).ToList();
@@ -175,6 +177,28 @@ internal sealed class SongList
         if (songs.Count == 1 && !songs[0].IsStream)
             menu.Items.Add(Ui.Item("Show in folder", () => App.ShowInFolder(songs[0].Id), glyph: ""));
         return menu;
+    }
+
+    /// <summary>"Cancel download" for a song waiting to download, "Remove download…" for one saved in Music\Downloads.</summary>
+    public static IEnumerable<MenuItem> DownloadItems(Song song, Window owner)
+    {
+        if (song.IsStream && Downloads.State(song.StreamId) == "queued")
+            yield return Ui.Item("Cancel download", () => Downloads.Cancel(song.StreamId), glyph: "\uE711");
+        else if (Downloads.SavedFile(song) is { } saved)
+            yield return Ui.Item("Remove download…", () => RemoveDownload(saved, song, owner), glyph: "\uE74D");
+    }
+
+    private static void RemoveDownload(string path, Song song, Window owner)
+    {
+        var stream = SavedLinks.StreamFor(path);
+        if (!Dialog.Confirm(owner, $"Remove the download of {song.Title}?",
+                "The file goes to the Recycle Bin." + (stream is not null ? " Playlists with it play the song from " + Streaming.SourceName(stream) + " again." : ""), "Remove"))
+            return;
+        try { Downloads.Remove(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Dialog.Tell(owner, "Couldn't remove it", Player.Current?.Id == path ? "It's playing: play something else first, then remove it." : e.Message);
+        }
     }
 
     /// <summary>Queues streamed songs for saving into Music\Downloads (the rows show how far along they are).</summary>

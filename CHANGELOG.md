@@ -3,6 +3,15 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.4.0 (13 Dec 2026)
+
+New:
+- Right-click the song playing (its title or cover in the player bar): Add to queue, Add to playlist, Start radio,
+  Edit details, Trim start and end, Speed and pitch, Show in folder and the Sleep timer.
+- Remove download: right-click a saved song (in Music\Downloads) › Remove download... sends it to the Recycle Bin,
+  and playlists that had it play it from YouTube, SoundCloud or Bandcamp again. A song still waiting to download
+  has Cancel download.
+
 ## 0.3.0 (13 Dec 2026)
 
 New:

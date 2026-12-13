@@ -275,6 +275,17 @@ internal sealed partial class MainWindow : Window
         names.Children.Add(_barTitle);
         names.Children.Add(_barArtist);
         left.Children.Add(names);
+        // right-click the song playing (its title or cover): the song's own menu and the sleep timer
+        foreach (var target in new Panel[] { names, _barCover })
+        {
+            target.Background ??= Brushes.Transparent;
+            target.ContextMenuOpening += (_, e) =>
+            {
+                e.Handled = true;
+                if (NowPlayingMenu() is { } menu) { menu.PlacementTarget = names; menu.Placement = PlacementMode.Top; menu.IsOpen = true; }
+            };
+            target.ContextMenu = new ContextMenu();   // (ContextMenuOpening only comes when there is one; the real one is made fresh)
+        }
         grid.Children.Add(left);
 
         // middle: buttons, then the seek bar
@@ -356,15 +367,49 @@ internal sealed partial class MainWindow : Window
     private void OpenTimerMenu()
     {
         var menu = new ContextMenu { PlacementTarget = _timerButton, Placement = PlacementMode.Top };
+        foreach (var item in TimerItems()) menu.Items.Add(item);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>The sleep timer's choices (the clock button's menu, and "Sleep timer ›" on the song playing).</summary>
+    private static List<Control> TimerItems()
+    {
+        var items = new List<Control>();
         foreach (var m in new[] { 15, 30, 45, 60, 90, 120 })
-            menu.Items.Add(Ui.Item(m < 60 ? $"In {m} minutes" : m == 60 ? "In 1 hour" : $"In {m / 60.0:0.#} hours", () => Player.SleepIn(TimeSpan.FromMinutes(m))));
-        menu.Items.Add(Ui.Item("At the end of this song", Player.SleepAtEndOfSong, Player.SleepAfterSong));
+            items.Add(Ui.Item(m < 60 ? $"In {m} minutes" : m == 60 ? "In 1 hour" : $"In {m / 60.0:0.#} hours", () => Player.SleepIn(TimeSpan.FromMinutes(m))));
+        items.Add(Ui.Item("At the end of this song", Player.SleepAtEndOfSong, Player.SleepAfterSong));
         if (Player.SleepAt is not null || Player.SleepAfterSong)
         {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(Ui.Item("Turn the timer off", Player.CancelSleep, glyph: ""));
+            items.Add(new Separator());
+            items.Add(Ui.Item("Turn the timer off", Player.CancelSleep, glyph: ""));
         }
-        menu.IsOpen = true;
+        return items;
+    }
+
+    /// <summary>The menu of the song playing, as a song list's (queue, playlists, radio, details, trim, speed, folder) plus the sleep timer.</summary>
+    private ContextMenu? NowPlayingMenu()
+    {
+        if (Player.Current is not { } song) return null;
+        var one = new List<Song> { song };
+        var menu = new ContextMenu();
+        menu.Items.Add(Ui.Item("Add to queue", () => Player.AddToQueue(one), glyph: ""));
+        menu.Items.Add(SongList.AddToPlaylistMenu(one));
+        menu.Items.Add(Ui.Item("Start radio", () => Player.StartRadio(song), glyph: ""));
+        if (song.IsStream && Streaming.Ready && Downloads.FileFor(song) is null && Downloads.State(song.StreamId) is null)
+            menu.Items.Add(Ui.Item("Download", () => SongList.StartDownloads(one), glyph: ""));
+        foreach (var item in SongList.DownloadItems(song, this)) menu.Items.Add(item);
+        menu.Items.Add(new Separator());
+        if (song.IsStream) menu.Items.Add(Ui.Item("Open on " + song.SourceName, () => App.OpenLink(Streaming.Link(song.StreamId)), glyph: ""));
+        else menu.Items.Add(Ui.Item("Edit details…", () => TagEditor.Edit(this, one), glyph: ""));
+        menu.Items.Add(Ui.Item(Trims.For(song)?.Trimmed == true ? "Change the trim…" : "Trim start and end…", () => TrimEditor.Open(this, song), glyph: ""));
+        menu.Items.Add(Ui.Item(Trims.For(song) is { Sped: true } t ? $"Speed ({SpeedEditor.Show(t.Speed)})…" : "Speed and pitch…", () => SpeedEditor.Open(this, song), glyph: ""));
+        if (!song.IsStream) menu.Items.Add(Ui.Item("Show in folder", () => App.ShowInFolder(song.Id), glyph: ""));
+        menu.Items.Add(new Separator());
+        var timer = new MenuItem { Header = Ui.IconText("", Player.SleepAt is { } at ? $"Sleep timer ({at.ToLocalTime():HH:mm})" : Player.SleepAfterSong ? "Sleep timer (end of song)" : "Sleep timer", null, 13) };
+        Ui.AutomationName(timer, "Sleep timer");
+        foreach (var item in TimerItems()) timer.Items.Add(item);
+        menu.Items.Add(timer);
+        return menu;
     }
 
     private void UpdateBar()
