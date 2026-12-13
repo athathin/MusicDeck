@@ -9,10 +9,10 @@ internal static class Paths
     public static (DateTime, int) Stamp(string folder, string pattern)
     {
         if (!Directory.Exists(folder)) return (DateTime.MinValue, 0);
-        var files = Directory.GetFiles(folder, pattern);
+        var files = new DirectoryInfo(folder).GetFiles(pattern);   // one read of the folder gives times and sizes
         // the sizes too: two lines added within one tick of the file clock leave the newest time as it was
-        return (files.Length == 0 ? DateTime.MinValue : files.Max(File.GetLastWriteTimeUtc),
-                HashCode.Combine(files.Length, files.Sum(f => new FileInfo(f).Length)));
+        return (files.Length == 0 ? DateTime.MinValue : files.Max(f => f.LastWriteTimeUtc),
+                HashCode.Combine(files.Length, files.Sum(f => f.Length)));
     }
 
     private static (string? Env, string Dir)? _data;
