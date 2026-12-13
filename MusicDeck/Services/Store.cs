@@ -10,7 +10,9 @@ internal static class Paths
     {
         if (!Directory.Exists(folder)) return (DateTime.MinValue, 0);
         var files = Directory.GetFiles(folder, pattern);
-        return (files.Length == 0 ? DateTime.MinValue : files.Max(File.GetLastWriteTimeUtc), files.Length);
+        // the sizes too: two lines added within one tick of the file clock leave the newest time as it was
+        return (files.Length == 0 ? DateTime.MinValue : files.Max(File.GetLastWriteTimeUtc),
+                HashCode.Combine(files.Length, files.Sum(f => new FileInfo(f).Length)));
     }
 
     private static (string? Env, string Dir)? _data;

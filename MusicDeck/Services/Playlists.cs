@@ -393,12 +393,45 @@ internal static class Playlists
                 Songs = [.. withStats.Where(x => x.Stat.Plays > 0).OrderByDescending(x => x.Stat.Plays).ThenByDescending(x => x.Stat.LastUtc).Take(50).Select(x => x.Song)] },
             new Playlist { Name = MadeForYou[1], Smart = true, Glyph = "", Note = "Added in the last 30 days",
                 Songs = [.. songs.Where(s => s.AddedUtc >= monthAgo).OrderByDescending(s => s.AddedUtc)] },
-            new Playlist { Name = MadeForYou[2], Smart = true, Glyph = "", Note = "The last 50 songs you played",
-                Songs = [.. withStats.Where(x => x.Stat.Plays > 0).OrderByDescending(x => x.Stat.LastUtc).Take(50).Select(x => x.Song)] },
+            new Playlist { Name = MadeForYou[2], Smart = true, Glyph = "", Note = "The last 50 songs you played or streamed, here or on the phone",
+                Songs = RecentlyPlayed(songs, withStats) },
             new Playlist { Name = MadeForYou[3], Smart = true, Glyph = "", Note = "Never played, or not in 30 days",
                 Songs = [.. withStats.Where(x => x.Stat.LastUtc < monthAgo).OrderBy(x => x.Stat.LastUtc).ThenBy(x => x.Song.Artist).Select(x => x.Song)] },
             .. Own(songs),
         ];
+    }
+
+    /// <summary>
+    /// The last 50 different songs played, newest first: own songs and streams alike, on this PC or the phone (the play
+    /// history both write). Own songs played before the history existed come from the play counts.
+    /// </summary>
+    internal static List<Song> RecentlyPlayed(List<Song> songs, List<(Song Song, Stats.Entry Stat)> withStats, int count = 50)
+    {
+        var byFile = new Dictionary<string, Song>(StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, Song>();
+        foreach (var song in songs)
+        {
+            byFile.TryAdd(Path.GetFileName(song.Id), song);
+            byName.TryAdd(song.NameKey, song);
+        }
+        var picked = new List<(Song Song, DateTime At)>();
+        var seen = new HashSet<string>();
+        foreach (var play in History.Since(DateTime.UtcNow.AddDays(-120)).OrderByDescending(p => p.Utc))
+        {
+            var song = Streaming.SongIdFromLink(play.Id) is { } id
+                ? new Song { Id = id, Artist = play.Artist, Title = play.Title, Album = play.Album, Seconds = play.Seconds }
+                : byFile.GetValueOrDefault(play.Id) ?? byName.GetValueOrDefault(Song.KeyOf(play.Artist, play.Title));
+            if (song is null || !seen.Add(song.Key)) continue;
+            picked.Add((song, play.Utc));
+            if (picked.Count >= count) break;
+        }
+        if (picked.Count < count)
+            foreach (var x in withStats.Where(x => x.Stat.Plays > 0).OrderByDescending(x => x.Stat.LastUtc))
+            {
+                if (picked.Count >= count) break;
+                if (seen.Add(x.Song.Key)) picked.Add((x.Song, x.Stat.LastUtc));
+            }
+        return [.. picked.OrderByDescending(x => x.At).Select(x => x.Song)];
     }
 
     /// <summary>Your own smart playlists, filled from your songs by their rules.</summary>
