@@ -60,7 +60,7 @@ internal sealed partial class MainWindow : Window
         Content = body;
         SizeChanged += (_, e) => { if ((e.PreviousSize.Width >= 1040) != (e.NewSize.Width >= 1040)) UpdateColumn(true); };
 
-        _page = Pages.Contains(Store.Current.Page) ? Store.Current.Page : "Songs";
+        _page = Pages.Contains(Store.Current.Page) && Store.Current.Page != "Settings" ? Store.Current.Page : "Songs";
         void Soon(params string[] pages) => Dispatcher.BeginInvoke(() =>
         {
             if (pages.Length > 0 && !pages.Contains(_page)) { FillNav(); return; }
@@ -72,7 +72,7 @@ internal sealed partial class MainWindow : Window
         Playlists.Changed += () => Soon("Playlists");
         Stats.Changed += () => Soon("Playlists");
         Player.Changed += PlayerChanged;
-        Link.Changed += () => Dispatcher.BeginInvoke(() => { if (_page == "Settings") Redraw(); });
+        Link.Changed += () => Dispatcher.BeginInvoke(DeckUpdates.SettingsKit.Refresh);
         SetUpTaskbar();
         _redrawSoon.Tick += (_, _) =>
         {
@@ -117,6 +117,12 @@ internal sealed partial class MainWindow : Window
 
     public void Go(string page)
     {
+        if (page == "Settings")
+        {
+            // (the settings are a window of their own, the same in every Deck app)
+            ShowSettings();
+            return;
+        }
         _page = Pages.Contains(page) ? page : "Songs";
         Store.Update(s => s.Page = _page);
         Redraw();
@@ -138,7 +144,6 @@ internal sealed partial class MainWindow : Window
                 "Stream" => StreamPage(),
                 "Queue" => QueuePage(),
                 "Playing" => PlayingPage(),
-                "Settings" => SettingsPage(),
                 "Year" => YearPage(),
                 "Stats" => StatsPage(),
                 _ => SongsPage()
@@ -180,8 +185,7 @@ internal sealed partial class MainWindow : Window
         dock.Children.Add(title);
 
         var bottom = new StackPanel { Margin = new Thickness(10, 8, 10, 12) };
-        _settingsButton = NavButton("", "Settings", () => Go("Settings"), false);
-        bottom.Children.Add(_settingsButton);
+        bottom.Children.Add(NavButton("", "Settings", () => Go("Settings"), false));
         bottom.Children.Add(Ui.Muted("MusicDeck " + App.VersionText, 11.5, new Thickness(12, 8, 0, 0)));
         var bottomBorder = new Border { BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Child = bottom };
         DockPanel.SetDock(bottomBorder, Dock.Bottom);
@@ -190,7 +194,6 @@ internal sealed partial class MainWindow : Window
         return dock;
     }
 
-    private Button? _settingsButton;
 
     private void FillNav()
     {
@@ -203,7 +206,6 @@ internal sealed partial class MainWindow : Window
         _nav.Children.Add(NavButton("", "Queue", () => Go("Queue"), _page == "Queue", Player.Queue.Count > 0 ? Player.Queue.Count.ToString() : null));
         _nav.Children.Add(NavButton("\uE9D2", "Your year", () => Go("Year"), _page == "Year"));
         _nav.Children.Add(NavButton("\uE9D9", "Statistics", () => Go("Stats"), _page == "Stats"));
-        if (_settingsButton is not null) _settingsButton.Background = _page == "Settings" ? Ui.R("Card") : Brushes.Transparent;
     }
 
     private static Button NavButton(string glyph, string label, Action click, bool current, string? count = null)
