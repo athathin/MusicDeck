@@ -3,6 +3,16 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.5.0 (19 Dec 2026)
+
+Changed:
+- **Play on another device**, like Spotify: the new devices button next to the volume moves the music between this PC
+  and your phone mid-song (same queue, same song, same second). While it plays on the phone, the player bar, the
+  mini player, the queue, the media keys and the tray run the phone, and a band under the bar says "Playing on <phone>".
+  The phone app has the same button, so either one can take the music or control the other.
+- This replaces the old phone link features (the phone's PC remote screen, Move the music, and Listen together).
+  The phone needs MusicDeck for Android 0.3.0 or newer.
+
 ## 0.4.1 (19 Dec 2026)
 
 Changed:

@@ -36,7 +36,7 @@ MusicDeck plays the music in your own folder (songs, albums, playlists, lyrics) 
 - **Equalizer** (10 bands, presets), playback speed, **mini player** and taskbar buttons.
 - **Tags**: edit them, find covers, **check tags** and **find duplicates**.
 - **Your year** and **statistics**, counted on the PC and the phone.
-- **Phone link** on your home network: the phone app plays the PC's music, and you can listen together.
+- **Play on another device**, like Spotify: move the music between the PC and the phone mid-song on your home network; the controls on either one run the device that's playing.
 
 ## Downloads
 

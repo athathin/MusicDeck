@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -72,6 +72,7 @@ internal sealed partial class MainWindow : Window
         Playlists.Changed += () => Soon("Playlists");
         Stats.Changed += () => Soon("Playlists");
         Player.Changed += PlayerChanged;
+        Remote.Changed += UpdateDevice;
         Link.Changed += () => Dispatcher.BeginInvoke(DeckUpdates.SettingsKit.Refresh);
         // a theme switch: the page, the Now playing column and the bar are drawn again (colors kept for hover and the like follow)
         DeckUpdates.Theme.Changed += () => { Redraw(); UpdateColumn(true); UpdateBar(); };
@@ -241,11 +242,13 @@ internal sealed partial class MainWindow : Window
     private Grid _barCover = new();
     private readonly Marquee _barTitle = new();
     private readonly TextBlock _barArtist = new() { FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis };
-    private Button _barHeart = null!, _playButton = null!, _shuffleButton = null!, _repeatButton = null!, _timerButton = null!, _lyricsButton = null!;
+    private Button _barHeart = null!, _playButton = null!, _shuffleButton = null!, _repeatButton = null!, _timerButton = null!, _lyricsButton = null!, _deviceButton = null!;
+    private readonly Border _deviceStrip = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(0, 3, 16, 4) };
+    private readonly TextBlock _deviceText = new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Slider _seek = new() { Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _elapsed = new() { FontSize = 11.5, Width = 46, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _total = new() { FontSize = 11.5, Width = 46, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Slider _volume = new() { Minimum = 0, Maximum = 1, Width = 110, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Slider _volume = new() { Minimum = 0, Maximum = 1, Width = 92, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _timerText = new() { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
     private bool _seeking;
     private string? _barSong = "\0";
@@ -255,7 +258,7 @@ internal sealed partial class MainWindow : Window
         var grid = new Grid { Height = 88, Margin = new Thickness(16, 0, 16, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 220 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 260 });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star), MinWidth = 300 });
 
         // left: cover, then the title with the heart right after it, then the artist
         var left = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -341,29 +344,83 @@ internal sealed partial class MainWindow : Window
         _timerButton = Ui.IconButton("", "Sleep timer", OpenTimerMenu, 15, "Sleep timer");
         right.Children.Add(_timerButton);
         right.Children.Add(_timerText);
+        _deviceButton = Ui.IconButton("\uE772", "Play on another device", OpenDeviceMenu, 15, "Play on another device");
+        right.Children.Add(_deviceButton);
         var speaker = Ui.IconButton("", "Mute", () =>
         {
-            var v = Store.Current.Volume;
+            var v = Player.Volume;
             if (v > 0) { _beforeMute = v; Player.SetVolume(0); }
             else Player.SetVolume(_beforeMute > 0 ? _beforeMute : 0.6);
-            _volume.Value = Store.Current.Volume;
+            _volume.Value = Player.Volume;
         }, 15);
         right.Children.Add(speaker);
-        _volume.Value = Store.Current.Volume;
+        _volume.Value = Player.Volume;
         Ui.AutomationName(_volume, "Volume");
         _volume.ValueChanged += (_, _) =>
         {
-            if (Math.Abs(Store.Current.Volume - _volume.Value) > 0.001) Player.SetVolume(_volume.Value);
+            if (Math.Abs(Player.Volume - _volume.Value) > 0.001) Player.SetVolume(_volume.Value);
             ((TextBlock)speaker.Content).Text = _volume.Value < 0.01 ? "" : _volume.Value < 0.4 ? "" : "";
         };
         right.Children.Add(_volume);
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
 
-        return new Border { Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Child = grid };
+        // like Spotify: a band under the bar while the music plays on the phone
+        _deviceStrip.Child = _deviceText;
+        _deviceStrip.Cursor = Cursors.Hand;
+        _deviceStrip.MouseLeftButtonUp += (_, _) => OpenDeviceMenu();
+        var whole = new DockPanel();
+        DockPanel.SetDock(_deviceStrip, Dock.Bottom);
+        whole.Children.Add(_deviceStrip);
+        whole.Children.Add(grid);
+        return new Border { Background = Ui.R("Panel"), BorderBrush = Ui.R("Line"), BorderThickness = new Thickness(0, 1, 0, 0), Child = whole };
     }
 
     private double _beforeMute;
+
+    /// <summary>The devices button and the band: which device plays the music.</summary>
+    private void UpdateDevice()
+    {
+        var on = Remote.Target;
+        _deviceStrip.Visibility = on is null ? Visibility.Collapsed : Visibility.Visible;
+        _deviceStrip.Background = Ui.R("Accent");
+        _deviceText.Text = on is null ? "" : "Playing on " + on;
+        Lit(_deviceButton, on is not null, on is null ? "Play on another device" : "Playing on " + on);
+    }
+
+    /// <summary>Like Spotify's devices list: this PC and the paired phones that are reachable now.</summary>
+    private void OpenDeviceMenu()
+    {
+        var menu = new ContextMenu { PlacementTarget = _deviceButton, Placement = PlacementMode.Top };
+        menu.Items.Add(new MenuItem { Header = "Play on", IsEnabled = false });
+        MenuItem Device(string glyph, string name, bool current, Action pick)
+        {
+            var item = new MenuItem { Header = name.Replace("_", "__"), Icon = Ui.Glyph(glyph, 14, current ? Ui.R("AccentHover") : Ui.R("Text")) };
+            if (current) { item.FontWeight = FontWeights.SemiBold; item.Foreground = Ui.R("AccentHover"); }
+            System.Windows.Automation.AutomationProperties.SetName(item, name);
+            item.Click += (_, _) => { if (!current) pick(); };
+            return item;
+        }
+        menu.Items.Add(Device("\uE7F4", "This PC", Remote.Target is null, Remote.SwitchHere));
+        if (!Store.Current.PhoneLink)
+        {
+            var on = new MenuItem { Header = "Connect a phone…" };
+            on.Click += (_, _) => { Store.Update(x => x.PhoneLink = true); ShowSettings("Phone"); };
+            menu.Items.Add(on);
+        }
+        else
+        {
+            var phones = Remote.Devices();
+            foreach (var name in phones) menu.Items.Add(Device("\uE8EA", name, Remote.Target == name, () => Remote.SwitchTo(name)));
+            if (Remote.Target is { } gone && !phones.Contains(gone)) menu.Items.Add(Device("\uE8EA", gone, true, () => { }));
+            if (phones.Count == 0)
+                menu.Items.Add(new MenuItem { Header = Store.Current.PairedPhones.Count == 0 ? "No phone paired yet" : "No phone around (open MusicDeck on it)", IsEnabled = false });
+            var pair = new MenuItem { Header = Store.Current.PairedPhones.Count == 0 ? "Pair a phone…" : "Phone settings…" };
+            pair.Click += (_, _) => ShowSettings("Phone");
+            menu.Items.Add(pair);
+        }
+        menu.IsOpen = true;
+    }
 
     private void OpenTimerMenu()
     {
@@ -441,7 +498,8 @@ internal sealed partial class MainWindow : Window
         Lit(_timerButton, Player.SleepAt is not null || Player.SleepAfterSong, "Sleep timer");
         Lit(_lyricsButton, _page == "Playing", "Lyrics (Ctrl+L)");
         Lit(_columnButton, Store.Current.NowPlayingColumn, Store.Current.NowPlayingColumn ? "Hide the Now playing column" : "Show the Now playing column");
-        if (Math.Abs(_volume.Value - Store.Current.Volume) > 0.001) _volume.Value = Store.Current.Volume;
+        if (Math.Abs(_volume.Value - Player.Volume) > 0.001) _volume.Value = Player.Volume;
+        UpdateDevice();
         Tick();
     }
 

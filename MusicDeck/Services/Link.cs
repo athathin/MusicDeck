@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -59,13 +59,6 @@ internal sealed class LinkSong
     }
 }
 
-/// <summary>Songs the phone adds to the PC's queue (listening together): after the one playing, or at the end.</summary>
-internal sealed class LinkAdd
-{
-    public List<LinkSong> Items { get; set; } = [];
-    public bool Next { get; set; }
-}
-
 internal sealed class LinkQueue
 {
     public List<LinkSong> Items { get; set; } = [];
@@ -75,9 +68,10 @@ internal sealed class LinkQueue
 }
 
 /// <summary>
-/// The phone link: the phone (paired once with a code) sees what's playing, controls it, and moves the music between
-/// the PC and the phone. Plain HTTP on port 47870, home network only; a paired phone's token on every request but pairing.
-/// UDP 47870 answers "where is MusicDeck?".
+/// The phone link: a phone paired once with a code, so either one can play the music and the other's controls run it
+/// (like Spotify's devices; see <see cref="Remote"/>). Plain HTTP on port 47870, home network only; a paired phone's
+/// token on every request but pairing. UDP 47870 answers "where is MusicDeck?". The phone asks POST /phone over and over
+/// (waiting there for things to do); it controls the PC through GET /state and POST /control.
 /// </summary>
 internal static class Link
 {
@@ -204,6 +198,7 @@ internal static class Link
             await c.Response.WriteAsJsonAsync(new { error = "Pair the phone again: Settings › Phone link on the PC." }, Json);
             return;
         }
+        c.Items["phone"] = Store.Current.PairedPhones.First(p => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(p.TokenHash), Encoding.ASCII.GetBytes(hash))).Name;
         await next(c);
     }
 
@@ -212,7 +207,7 @@ internal static class Link
 
     private static void Map(WebApplication web)
     {
-        web.MapGet("/musicdeck", () => Results.Json(new { app = "MusicDeck", name = Environment.MachineName, version = 1 }, Json));
+        web.MapGet("/musicdeck", () => Results.Json(new { app = "MusicDeck", name = Environment.MachineName, version = 2 }, Json));
 
         web.MapPost("/pair", async (HttpContext c) =>
         {
@@ -239,97 +234,48 @@ internal static class Link
                 : Results.Json(new { token = ok, name = Environment.MachineName }, Json);
         });
 
-        web.MapGet("/state", () => Ui(() =>
-        {
-            var song = Player.Current;
-            return Results.Json(new
-            {
-                song = song is null ? null : LinkSong.Of(song),
-                state = Player.State.ToString().ToLowerInvariant(),
-                position = Player.Position.TotalSeconds,
-                duration = Player.Duration.TotalSeconds,
-                volume = Store.Current.Volume,
-                shuffle = Player.Shuffle,
-                repeat = Player.Repeat,
-                index = Player.Index,
-                count = Player.Queue.Count,
-                next = Player.Index + 1 < Player.Queue.Count ? LinkSong.Of(Player.Queue[Player.Index + 1]) : null
-            }, Json);
-        }));
+        web.MapGet("/state", () => Ui(() => Results.Json(LocalState(), Json)));
 
+        // the phone's controls, run here (the music plays on this PC)
         web.MapPost("/control", async (HttpContext c) =>
         {
-            using var doc = await JsonDocument.ParseAsync(c.Request.Body);
-            var what = doc.RootElement.TryGetProperty("do", out var d) ? d.GetString() : null;
-            var value = doc.RootElement.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
-            await Ui(() =>
+            var command = await JsonSerializer.DeserializeAsync<LinkCommand>(c.Request.Body, Json);
+            if (command is null) return Results.Json(new { error = "Nothing to do." }, Json, statusCode: 400);
+            var phone = c.Items["phone"] as string ?? "Phone";
+            return await Ui(() =>
             {
-                switch (what)
+                switch (command.Do)
                 {
-                    case "toggle": Player.Toggle(); break;
-                    case "play": if (Player.State != PlayState.Playing) Player.Toggle(); break;
-                    case "pause": Player.Pause(); break;
-                    case "next": Player.Next(); break;
-                    case "previous": Player.Previous(); break;
-                    case "seek": Player.Seek(TimeSpan.FromSeconds(Math.Max(0, value))); break;
-                    case "volume": Player.SetVolume(value); break;
-                    case "shuffle": Player.ToggleShuffle(); break;
-                    case "repeat": Player.CycleRepeat(); break;
+                    case "give":
+                        // the phone plays now: it gets this queue, the controls here go to it
+                        var q = Player.ToLink();
+                        Remote.PlayingHere();
+                        Player.PauseHere();
+                        Remote.PlayingOn(phone);
+                        return Results.Json(q, Json);
+                    case "take":
+                        Remote.PlayingHere();
+                        if (command.Queue is not { Items.Count: > 0 } queue) return Results.Json(new { ok = true, songs = 0 }, Json);
+                        var played = Player.Load(queue);
+                        return played == 0
+                            ? Results.Json(new { error = "None of those songs are on the PC, and streaming is off." }, Json, statusCode: 409)
+                            : Results.Json(new { ok = true, songs = played }, Json);
+                    default:
+                        // controls from the phone: the music is here
+                        Remote.PlayingHere();
+                        Run(command);
+                        return Results.Json(new { ok = true }, Json);
                 }
-                return 0;
             });
-            return Results.Json(new { ok = true }, Json);
         });
 
-        // listening together: the phone plays the same song at the same moment. The position is what the speakers play
-        // now (handed-out sound minus what's still in Windows' buffer), read at the same instant as the clock.
-        web.MapGet("/together", () => Ui(() =>
+        // a paired phone: says what it plays and waits for something to do (see Remote)
+        web.MapPost("/phone", async (HttpContext c) =>
         {
-            var song = Player.Current;
-            var playing = Player.State == PlayState.Playing;
-            var heard = Player.Position - (playing ? Player.OutputLag : TimeSpan.Zero);
-            var at = (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds;
-            return Results.Json(new
-            {
-                song = song is null ? null : LinkSong.Of(song),
-                next = Player.Index + 1 < Player.Queue.Count ? LinkSong.Of(Player.Queue[Player.Index + 1]) : null,
-                state = Player.State.ToString().ToLowerInvariant(),
-                position = Math.Max(0, heard.TotalSeconds),
-                duration = Player.Duration.TotalSeconds,
-                at
-            }, Json);
-        }));
-
-        // the queue, to carry on on the phone (take=1: the PC pauses)
-        web.MapGet("/queue", (Func<HttpContext, Task<IResult>>)(c => Ui(() =>
-        {
-            var q = new LinkQueue
-            {
-                Items = Player.Queue.Select(LinkSong.Of).ToList(),
-                Index = Math.Max(0, Player.Index),
-                Position = Player.Position.TotalSeconds,
-                Playing = Player.State is PlayState.Playing or PlayState.Loading
-            };
-            if (c.Request.Query["take"] == "1") Player.Pause();
-            return Results.Json(q, Json);
-        })));
-
-        // the phone's queue, to carry on here
-        web.MapPost("/queue", async (HttpContext c) =>
-        {
-            var q = await JsonSerializer.DeserializeAsync<LinkQueue>(c.Request.Body, Json);
-            if (q is null || q.Items.Count == 0) return Results.Json(new { error = "Nothing to play." }, Json, statusCode: 400);
-            var played = await Ui(() => Player.Load(q));
-            return played == 0 ? Results.Json(new { error = "None of those songs are on the PC, and streaming is off." }, Json, statusCode: 409) : Results.Json(new { ok = true, songs = played }, Json);
-        });
-
-        // songs from the phone into the queue here (listening together: both then play them)
-        web.MapPost("/queue/add", async (HttpContext c) =>
-        {
-            var add = await JsonSerializer.DeserializeAsync<LinkAdd>(c.Request.Body, Json);
-            if (add is null || add.Items.Count == 0) return Results.Json(new { error = "Nothing to add." }, Json, statusCode: 400);
-            var added = await Ui(() => Player.Add(add));
-            return added == 0 ? Results.Json(new { error = "None of those songs are on the PC, and streaming is off." }, Json, statusCode: 409) : Results.Json(new { ok = true, songs = added }, Json);
+            var sync = await JsonSerializer.DeserializeAsync<PhoneSync>(c.Request.Body, Json);
+            if (sync is null) return Results.Json(new { error = "Nothing sent." }, Json, statusCode: 400);
+            var commands = await Remote.Sync(c.Items["phone"] as string ?? "Phone", sync, c.RequestAborted);
+            return Results.Json(new { commands }, Json);
         });
 
         web.MapGet("/cover", async () =>
@@ -339,9 +285,84 @@ internal static class Link
         });
     }
 
+    /// <summary>What this PC plays (for the phone's controls).</summary>
+    internal static DeviceState LocalState()
+    {
+        var queue = Player.LocalQueue;
+        var index = Player.LocalIndex;
+        var (start, end) = DeviceState.Window(index, queue.Count);
+        var song = Player.LocalCurrent;
+        return new DeviceState
+        {
+            Name = Environment.MachineName,
+            Song = song is null ? null : LinkSong.Of(song),
+            State = Player.LocalState.ToString().ToLowerInvariant(),
+            Position = Player.LocalPosition.TotalSeconds,
+            Duration = Player.LocalDuration.TotalSeconds,
+            Volume = Store.Current.Volume,
+            Shuffle = Store.Current.Shuffle,
+            Repeat = Store.Current.Repeat,
+            Queue = queue.Skip(start).Take(end - start).Select(LinkSong.Of).ToList(),
+            QueueStart = start,
+            Index = index,
+            Count = queue.Count
+        };
+    }
+
+    /// <summary>One of the phone's controls, on this PC's player (UI thread; the controls here aren't on the phone).</summary>
+    private static void Run(LinkCommand c)
+    {
+        var byKey = Library.ByName();
+        List<Song> Songs(IEnumerable<LinkSong>? items) => (items ?? []).Select(i => i.Resolve(byKey)).Where(s => s is not null && (!s.IsStream || Streaming.Ready)).Cast<Song>().ToList();
+        switch (c.Do)
+        {
+            case "toggle": Player.Toggle(); break;
+            case "play": if (Player.State != PlayState.Playing) Player.Toggle(); break;
+            case "pause": Player.Pause(); break;
+            case "next": Player.Next(); break;
+            case "previous": Player.Previous(); break;
+            case "seek": Player.Seek(TimeSpan.FromSeconds(Math.Max(0, c.Value ?? 0))); break;
+            case "volume": Player.SetVolume(c.Value ?? Store.Current.Volume); break;
+            case "shuffle": Player.ToggleShuffle(); break;
+            case "repeat": Player.CycleRepeat(); break;
+            case "playAt": if (c.To is { } at) Player.PlayAt(at); break;
+            case "remove": if (c.To is { } r) Player.RemoveFromQueue(r); break;
+            case "move": if (c.Value is { } from && c.To is { } to) Player.MoveInQueue((int)from, to); break;
+            case "clear": Player.ClearQueue(); break;
+            case "radio": if (Songs(c.Items).FirstOrDefault() is { } seed) Player.StartRadio(seed); break;
+            case "add":
+                var add = Songs(c.Items);
+                if (c.Value == 1) Player.PlayNext(add); else Player.AddToQueue(add);
+                break;
+            case "load":
+                if (c.Queue is { } q)
+                {
+                    // the list as songs here, started from the same one (or the nearest one before it that's here)
+                    var list = new List<Song>();
+                    var start = 0;
+                    for (var i = 0; i < q.Items.Count; i++)
+                    {
+                        if (q.Items[i].Resolve(byKey) is not { } s || (s.IsStream && !Streaming.Ready)) continue;
+                        if (i <= q.Index) start = list.Count;
+                        list.Add(s);
+                    }
+                    Player.PlayList(list, start, c.Shuffle);
+                }
+                break;
+            case "sleep":
+                if (c.Value is { } m)
+                {
+                    if (m < 0) Player.SleepAtEndOfSong();
+                    else if (m == 0) Player.CancelSleep();
+                    else Player.SleepIn(TimeSpan.FromMinutes(m), TimeSpan.FromSeconds(c.To ?? 10));
+                }
+                break;
+        }
+    }
+
     private static async Task Discovery(UdpClient udp, CancellationToken stop)
     {
-        var answer = JsonSerializer.SerializeToUtf8Bytes(new { app = "MusicDeck", name = Environment.MachineName, port = Port, version = 1 }, Json);
+        var answer = JsonSerializer.SerializeToUtf8Bytes(new { app = "MusicDeck", name = Environment.MachineName, port = Port, version = 2 }, Json);
         while (!stop.IsCancellationRequested)
         {
             try

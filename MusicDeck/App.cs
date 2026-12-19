@@ -126,6 +126,7 @@ internal sealed class App : Application
         TaskScheduler.UnobservedTaskException += (_, args) => { Log.Write(args.Exception, "Task"); args.SetObserved(); };
 
         Player.Start(Dispatcher);
+        Remote.Start(Dispatcher);
         Link.Start(Dispatcher);
         MediaControls.Start(Dispatcher);
         Player.Problem += text => Note("MusicDeck", text);

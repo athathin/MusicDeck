@@ -35,16 +35,27 @@ internal static class Player
     /// <summary>A song couldn't be played (message for the user).</summary>
     public static event Action<string>? Problem;
 
-    public static PlayState State { get; private set; } = PlayState.Stopped;
-    public static IReadOnlyList<Song> Queue => _queue;
-    public static int Index => _index;
-    public static Song? Current => _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
-    public static bool Shuffle => Store.Current.Shuffle;
-    public static string Repeat => Store.Current.Repeat;
+    private static PlayState _state = PlayState.Stopped;
 
-    public static TimeSpan Position => TheFeed.Current is { } t && t.Song == Current ? t.Position : _resumeAt;
+    // what the controls show: this PC's player, or the phone's while the music plays there (see Remote)
+    public static PlayState State => Remote.Active ? Remote.State : _state;
+    public static IReadOnlyList<Song> Queue => Remote.Active ? Remote.Queue : _queue;
+    public static int Index => Remote.Active ? Remote.Index : _index;
+    public static Song? Current => Remote.Active ? Remote.Song : LocalCurrent;
+    public static bool Shuffle => Remote.Active ? Remote.Shuffle : Store.Current.Shuffle;
+    public static string Repeat => Remote.Active ? Remote.Repeat : Store.Current.Repeat;
+    public static TimeSpan Position => Remote.Active ? Remote.Position : LocalPosition;
+    public static TimeSpan Duration => Remote.Active ? Remote.Duration : LocalDuration;
+    public static double Volume => Remote.Active ? Remote.Volume : Store.Current.Volume;
+
+    /// <summary>This PC's own player (also while the controls are on the phone).</summary>
+    public static PlayState LocalState => _state;
+    public static IReadOnlyList<Song> LocalQueue => _queue;
+    public static int LocalIndex => _index;
+    public static Song? LocalCurrent => _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
+    public static TimeSpan LocalPosition => TheFeed.Current is { } t && t.Song == LocalCurrent ? t.Position : _resumeAt;
     /// <summary>
-    /// How far behind <see cref="Position"/> the speakers are: sound handed to Windows but not heard yet (from the device's
+    /// How far behind <see cref="LocalPosition"/> the speakers are: sound handed to Windows but not heard yet (from the device's
     /// own clock; about 0.12 s when it can't say). Listening together on the phone uses it.
     /// </summary>
     public static TimeSpan OutputLag
@@ -53,7 +64,7 @@ internal static class Player
         {
             try
             {
-                if (_out is NAudio.Wave.IWavePosition clock && _handed is { } h)
+                if (!Remote.Active && _out is NAudio.Wave.IWavePosition clock && _handed is { } h)
                 {
                     var heard = clock.GetPosition() / (double)clock.OutputWaveFormat.AverageBytesPerSecond;
                     var handed = h.Bytes / (double)h.WaveFormat.AverageBytesPerSecond;
@@ -62,13 +73,13 @@ internal static class Player
                 }
             }
             catch { }
-            return TimeSpan.FromMilliseconds(120);
+            return Remote.Active ? TimeSpan.Zero : TimeSpan.FromMilliseconds(120);
         }
     }
 
     private static CountingWaveProvider? _handed;
 
-    public static TimeSpan Duration => TheFeed.Current is { } t && t.Song == Current ? t.Duration : TimeSpan.FromSeconds(Current?.Seconds ?? 0);
+    public static TimeSpan LocalDuration => TheFeed.Current is { } t && t.Song == LocalCurrent ? t.Duration : TimeSpan.FromSeconds(LocalCurrent?.Seconds ?? 0);
 
     /// <summary>When the sleep timer stops the music (null = off).</summary>
     public static DateTime? SleepAt { get; private set; }
@@ -131,7 +142,7 @@ internal static class Player
             {
                 try { _out?.Dispose(); } catch { }
                 _out = null;
-                if (State == PlayState.Playing)
+                if (_state == PlayState.Playing)
                 {
                     try
                     {
@@ -141,7 +152,7 @@ internal static class Player
                     catch (Exception again)
                     {
                         Log.Write(again, "Sound output again");
-                        State = PlayState.Paused;
+                        _state = PlayState.Paused;
                         Problem?.Invoke("The sound device stopped working: pick another one in Windows' sound settings, then press play.");
                         Changed?.Invoke();
                     }
@@ -155,6 +166,7 @@ internal static class Player
     /// <summary>Plays a list from one of its songs (the list becomes the queue; shuffled if shuffle is on).</summary>
     public static void PlayList(IList<Song> songs, int start = 0, bool? shuffle = null)
     {
+        if (Remote.Active) { if (songs.Count > 0) Remote.Send(new LinkCommand { Do = "load", Queue = new LinkQueue { Items = songs.Select(LinkSong.Of).ToList(), Index = Math.Clamp(start, 0, songs.Count - 1), Playing = true }, Shuffle = shuffle }); return; }
         if (songs.Count == 0) return;
         if (shuffle is { } sh && sh != Store.Current.Shuffle) Store.Update(s => s.Shuffle = sh);
         start = Math.Clamp(start, 0, songs.Count - 1);
@@ -176,9 +188,10 @@ internal static class Player
     /// <summary>Puts songs right after the one playing.</summary>
     public static void PlayNext(IEnumerable<Song> songs)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "add", Items = songs.Select(LinkSong.Of).ToList(), Value = 1 }); return; }
         var list = songs.ToList();
         if (list.Count == 0) return;
-        if (Current is null) { PlayList(list); return; }
+        if (LocalCurrent is null) { PlayList(list); return; }
         _queue.InsertRange(_index + 1, list);
         _unshuffled?.AddRange(list);
         QueueChanged();
@@ -187,6 +200,7 @@ internal static class Player
     /// <summary>Adds songs at the end of the queue.</summary>
     public static void AddToQueue(IEnumerable<Song> songs)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "add", Items = songs.Select(LinkSong.Of).ToList(), Value = 0 }); return; }
         var list = songs.ToList();
         if (list.Count == 0) return;
         var wasEmpty = _queue.Count == 0;
@@ -198,6 +212,7 @@ internal static class Player
 
     public static void RemoveFromQueue(int i)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "remove", To = Remote.QueueStart + i }); return; }
         if (i < 0 || i >= _queue.Count) return;
         var playing = i == _index;
         var song = _queue[i];
@@ -215,6 +230,7 @@ internal static class Player
 
     public static void MoveInQueue(int from, int to)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "move", Value = Remote.QueueStart + from, To = Remote.QueueStart + to }); return; }
         if (from < 0 || from >= _queue.Count || to < 0 || to >= _queue.Count || from == to) return;
         var s = _queue[from];
         _queue.RemoveAt(from);
@@ -228,7 +244,8 @@ internal static class Player
     /// <summary>Empties the queue except the song playing.</summary>
     public static void ClearQueue()
     {
-        if (Current is { } c)
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "clear" }); return; }
+        if (LocalCurrent is { } c)
         {
             _queue = [c];
             _index = 0;
@@ -266,9 +283,10 @@ internal static class Player
 
     public static void ToggleShuffle()
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "shuffle" }); return; }
         var on = !Store.Current.Shuffle;
         Store.Update(s => s.Shuffle = on);
-        var current = Current;
+        var current = LocalCurrent;
         if (on)
         {
             _unshuffled = [.. _queue];
@@ -293,6 +311,7 @@ internal static class Player
 
     public static void CycleRepeat()
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "repeat" }); return; }
         var next = Store.Current.Repeat switch { "off" => "all", "all" => "one", _ => "off" };
         Store.Update(s => s.Repeat = next);
         PrepareNext();
@@ -304,6 +323,7 @@ internal static class Player
     /// <summary>Plays the queue's song at <paramref name="i"/> from the start (or from <paramref name="from"/>).</summary>
     public static void PlayAt(int i, TimeSpan? from = null)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "playAt", To = Remote.QueueStart + i }); return; }
         if (i < 0 || i >= _queue.Count) return;
         _index = i;
         _counted = false;
@@ -317,7 +337,7 @@ internal static class Player
             Started(ready);
             return;
         }
-        State = PlayState.Loading;
+        _state = PlayState.Loading;
         TheFeed.Play(null);
         Changed?.Invoke();
         var ticket = Interlocked.Increment(ref _opening);
@@ -329,7 +349,7 @@ internal static class Player
                 if (from is { } at && at > TimeSpan.Zero) track.Seek(at);
                 await _ui.InvokeAsync(() =>
                 {
-                    if (ticket != _opening || Current?.Id != song.Id) { track.Dispose(); return; }
+                    if (ticket != _opening || LocalCurrent?.Id != song.Id) { track.Dispose(); return; }
                     Started(track);
                 });
             }
@@ -362,12 +382,12 @@ internal static class Player
             Log.Write(e, "Sound output");
             try { _out?.Dispose(); } catch { }
             _out = null;
-            State = PlayState.Paused;
+            _state = PlayState.Paused;
             Problem?.Invoke("Windows has no sound output MusicDeck can use: check the speakers in Windows' sound settings, then press play.");
             Changed?.Invoke();
             return;
         }
-        State = PlayState.Playing;
+        _state = PlayState.Playing;
         Save();
         Changed?.Invoke();
         PrepareNext();
@@ -385,7 +405,7 @@ internal static class Player
             _ => e.Message
         };
         Problem?.Invoke($"Couldn't play {song.Title}: {why}.");
-        State = PlayState.Stopped;
+        _state = PlayState.Stopped;
         Changed?.Invoke();
         // go on to the next one, unless everything fails (no internet, say)
         if (++_failuresInARow < 5 && NextIndex(manual: false) is { } n && n != _index) PlayAt(n);
@@ -438,7 +458,7 @@ internal static class Player
         var trim = Trims.For(song);
         track.End = trim?.End;
         track.SetSpeed(trim?.Speed ?? 1, trim?.KeepPitch ?? true);
-        if (trim is { Start: var start } && track.Position < start) Seek(start);
+        if (trim is { Start: var start } && track.Position < start) SeekHere(start);
         Changed?.Invoke();
     }
 
@@ -505,7 +525,7 @@ internal static class Player
     {
         var n = NextIndex(manual: false);
         var song = n is { } i ? _queue[i] : null;
-        if (song is null || State is PlayState.Stopped || Current is null)
+        if (song is null || _state is PlayState.Stopped || LocalCurrent is null)
         {
             _preparedFor = null;
             TheFeed.SetNext(null);
@@ -514,7 +534,7 @@ internal static class Player
         if (_preparedFor == song.Id && TheFeed.Next?.Song.Id == song.Id) return;
         _preparedFor = song.Id;
         TheFeed.SetNext(null);
-        var current = Current;
+        var current = LocalCurrent;
         Task.Run(async () =>
         {
             try
@@ -522,7 +542,7 @@ internal static class Player
                 var track = await OpenAsync(song);
                 await _ui.InvokeAsync(() =>
                 {
-                    if (_preparedFor == song.Id && Current == current) TheFeed.SetNext(track);
+                    if (_preparedFor == song.Id && LocalCurrent == current) TheFeed.SetNext(track);
                     else track.Dispose();
                 });
             }
@@ -536,7 +556,7 @@ internal static class Player
                     await Task.Delay(TimeSpan.FromSeconds(20));
                     await _ui.InvokeAsync(() =>
                     {
-                        if (Current == current && _preparedFor is null && NextIndex(manual: false) is { } k && _queue[k].Id == song.Id) PrepareNext(again: true);
+                        if (LocalCurrent == current && _preparedFor is null && NextIndex(manual: false) is { } k && _queue[k].Id == song.Id) PrepareNext(again: true);
                     });
                 }
             }
@@ -585,11 +605,11 @@ internal static class Player
             return;
         }
         if (NextIndex(manual: false) is { } next) PlayAt(next);
-        else if (Store.Current.Radio && Current is not null && (_radioBusy || ExtendRadio(playWhenReady: true)))
+        else if (Store.Current.Radio && LocalCurrent is not null && (_radioBusy || ExtendRadio(playWhenReady: true)))
         {
             // radio: more songs are on their way and play when they come
             _radioPlay = true;
-            State = PlayState.Loading;
+            _state = PlayState.Loading;
             Changed?.Invoke();
         }
         else
@@ -602,16 +622,26 @@ internal static class Player
         }
     }
 
-    /// <summary>A queue from the phone: songs found here are played from where the phone was. Returns how many were found.</summary>
-    /// <summary>The phone's songs into the queue (next or at the end), as songs here. Returns how many.</summary>
-    public static int Add(LinkAdd add)
+    /// <summary>Anything about the phone's music changed (see <see cref="Remote"/>).</summary>
+    internal static void Notify() => Changed?.Invoke();
+
+    /// <summary>This PC's queue, song and second, to carry on on the phone.</summary>
+    public static LinkQueue ToLink() => new()
     {
-        var byKey = Library.ByName();
-        var songs = add.Items.Select(i => i.Resolve(byKey)).Where(s => s is not null && (!s.IsStream || Streaming.Ready)).Cast<Song>().ToList();
-        if (add.Next) PlayNext(songs); else AddToQueue(songs);
-        return songs.Count;
+        Items = _queue.Select(LinkSong.Of).ToList(),
+        Index = Math.Max(0, _index),
+        Position = LocalPosition.TotalSeconds,
+        Playing = _state is PlayState.Playing or PlayState.Loading
+    };
+
+    /// <summary>Pauses this PC's own player (the music went to the phone).</summary>
+    public static void PauseHere()
+    {
+        if (_state == PlayState.Loading) Stop();
+        else if (_state == PlayState.Playing) { _out?.Pause(); _state = PlayState.Paused; Save(); Changed?.Invoke(); }
     }
 
+    /// <summary>A queue from the phone: songs found here are played from where the phone was. Returns how many were found.</summary>
     public static int Load(LinkQueue q)
     {
         var byKey = Library.ByName();
@@ -654,7 +684,7 @@ internal static class Player
     private static bool ExtendRadio(bool playWhenReady = false, bool force = false)
     {
         if ((!Store.Current.Radio && !force) || Store.Current.Repeat != "off" || _radioBusy) return false;
-        if (Current is not { } seed || _index < _queue.Count - 1) return false;
+        if (LocalCurrent is not { } seed || _index < _queue.Count - 1) return false;
         if (_radioSeed == seed.Id && !playWhenReady) return false;
         _radioSeed = seed.Id;
         _radioBusy = true;
@@ -675,7 +705,7 @@ internal static class Player
                 }
                 _queue.AddRange(more);
                 _unshuffled?.AddRange(more);
-                if (play && Current?.Id == seed.Id) PlayAt(_index + 1);
+                if (play && LocalCurrent?.Id == seed.Id) PlayAt(_index + 1);
                 else QueueChanged();
             });
         });
@@ -685,6 +715,7 @@ internal static class Player
     /// <summary>A queue of this song and songs like it.</summary>
     public static void StartRadio(Song seed)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "radio", Items = [LinkSong.Of(seed)] }); return; }
         if (Store.Current.Shuffle) Store.Update(s => s.Shuffle = false);
         _queue = [seed];
         _unshuffled = null;
@@ -696,12 +727,13 @@ internal static class Player
 
     public static void Toggle()
     {
-        switch (State)
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "toggle" }); return; }
+        switch (_state)
         {
             case PlayState.Playing: Pause(); break;
             case PlayState.Paused: Resume(); break;
             case PlayState.Stopped:
-                if (Current is not null) PlayAt(_index, _resumeAt > TimeSpan.Zero ? _resumeAt : null);
+                if (LocalCurrent is not null) PlayAt(_index, _resumeAt > TimeSpan.Zero ? _resumeAt : null);
                 else if (_queue.Count > 0) PlayAt(0);
                 else if (Library.All().OrderBy(s => s.Artist).ThenBy(s => s.Album).ThenBy(s => s.TrackNo).ToList() is { Count: > 0 } all) PlayList(all);
                 break;
@@ -710,16 +742,18 @@ internal static class Player
 
     public static void Pause()
     {
-        if (State != PlayState.Playing) return;
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "pause" }); return; }
+        if (_state != PlayState.Playing) return;
         _out?.Pause();
-        State = PlayState.Paused;
+        _state = PlayState.Paused;
         Save();
         Changed?.Invoke();
     }
 
     public static void Resume()
     {
-        if (State != PlayState.Paused) return;
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "play" }); return; }
+        if (_state != PlayState.Paused) return;
         _fade = 1;
         ApplySettings();
         try
@@ -735,28 +769,29 @@ internal static class Player
             Problem?.Invoke("Windows has no sound output MusicDeck can use: check the speakers in Windows' sound settings, then press play.");
             return;
         }
-        State = PlayState.Playing;
+        _state = PlayState.Playing;
         Changed?.Invoke();
     }
 
     public static void Stop(bool keepPlace = true)
     {
-        _resumeAt = keepPlace ? Position : TimeSpan.Zero;
+        _resumeAt = keepPlace ? LocalPosition : TimeSpan.Zero;
         Interlocked.Increment(ref _opening);
         _out?.Stop();
         _handed?.Reset();   // stopping empties Windows' buffer and starts its clock again
         TheFeed.Play(null);
         TheFeed.SetNext(null);
         _preparedFor = null;
-        State = PlayState.Stopped;
+        _state = PlayState.Stopped;
         Save();
         Changed?.Invoke();
     }
 
     public static void Next()
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "next" }); return; }
         // skipped before it counted as played: remembered (Statistics, smart shuffle)
-        if (Current is { } skipped && !_counted && State is PlayState.Playing or PlayState.Paused && TheFeed.Current?.Song == skipped) Skips.Add(skipped);
+        if (LocalCurrent is { } skipped && !_counted && _state is PlayState.Playing or PlayState.Paused && TheFeed.Current?.Song == skipped) Skips.Add(skipped);
         if (NextIndex(manual: true) is { } n) PlayAt(n);
         else if (_queue.Count > 0) { Stop(keepPlace: false); _index = 0; Changed?.Invoke(); }
     }
@@ -764,20 +799,27 @@ internal static class Player
     /// <summary>Back to the start of the song; a second press (within 3 s of its start) goes to the one before.</summary>
     public static void Previous()
     {
-        if (Current is null) return;
-        if (Position > TimeSpan.FromSeconds(3) || _queue.Count == 1) { Seek(TimeSpan.Zero); return; }
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "previous" }); return; }
+        if (LocalCurrent is null) return;
+        if (LocalPosition > TimeSpan.FromSeconds(3) || _queue.Count == 1) { Seek(TimeSpan.Zero); return; }
         var prev = _index > 0 ? _index - 1 : Store.Current.Repeat == "all" ? _queue.Count - 1 : 0;
         PlayAt(prev);
     }
 
     public static void Seek(TimeSpan to)
     {
-        if (TheFeed.Current is { } t && t.Song == Current)
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "seek", Value = Math.Max(0, to.TotalSeconds) }); return; }
+        SeekHere(to);
+    }
+
+    private static void SeekHere(TimeSpan to)
+    {
+        if (TheFeed.Current is { } t && t.Song == LocalCurrent)
         {
             t.Seek(to);
             Changed?.Invoke();
         }
-        else if (Current is not null)
+        else if (LocalCurrent is not null)
         {
             _resumeAt = to;
             Changed?.Invoke();
@@ -786,6 +828,7 @@ internal static class Player
 
     public static void SetVolume(double v)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "volume", Value = Math.Clamp(v, 0, 1) }); return; }
         Store.Update(s => s.Volume = Math.Clamp(v, 0, 1));
     }
 
@@ -796,6 +839,7 @@ internal static class Player
     /// <summary>Stops the music after [span]; the last [fade] (10 s unless given) fades out.</summary>
     public static void SleepIn(TimeSpan span, TimeSpan? fade = null)
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "sleep", Value = Math.Max(1, Math.Round(span.TotalMinutes)), To = (int)(fade ?? TimeSpan.FromSeconds(10)).TotalSeconds }); return; }
         _sleepFade = fade ?? TimeSpan.FromSeconds(10);
         SleepAt = DateTime.UtcNow + span;
         SleepAfterSong = false;
@@ -805,6 +849,7 @@ internal static class Player
 
     public static void SleepAtEndOfSong()
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "sleep", Value = -1 }); return; }
         SleepAt = null;
         SleepAfterSong = true;
         ApplySettings();
@@ -815,6 +860,7 @@ internal static class Player
 
     public static void CancelSleep()
     {
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "sleep", Value = 0 }); return; }
         var wasAfterSong = SleepAfterSong;
         SleepAt = null;
         SleepAfterSong = false;
@@ -837,7 +883,7 @@ internal static class Player
                 ApplySettings();
                 Changed?.Invoke();
             }
-            else if (left < _sleepFade && State == PlayState.Playing)
+            else if (left < _sleepFade && _state == PlayState.Playing)
             {
                 // the last seconds fade out (a long fade falls faster at first, like hearing does)
                 var f = left / _sleepFade;
@@ -845,7 +891,7 @@ internal static class Player
                 ApplySettings();
             }
         }
-        if (State == PlayState.Playing && Current is { } song) CountPlay(song, Duration, force: false);
+        if (_state == PlayState.Playing && LocalCurrent is { } song) CountPlay(song, LocalDuration, force: false);
     }
 
     /// <summary>A song counts as played after half of it, or 30 seconds (once per play).</summary>
@@ -854,11 +900,11 @@ internal static class Player
         if (_counted && !force) return;
         if (force)
         {
-            if (!_counted && song == Current) { Stats.Played(song); History.Add(song); }
+            if (!_counted && song == LocalCurrent) { Stats.Played(song); History.Add(song); }
             return;
         }
         var need = duration > TimeSpan.Zero ? TimeSpan.FromSeconds(Math.Min(30, duration.TotalSeconds / 2)) : TimeSpan.FromSeconds(30);
-        if (Position >= need)
+        if (LocalPosition >= need)
         {
             _counted = true;
             Stats.Played(song);
@@ -875,7 +921,7 @@ internal static class Player
         _lastSave = DateTime.UtcNow;
         var items = _queue.Select(Encode).ToList();
         var index = _index;
-        var pos = Position.TotalSeconds;
+        var pos = LocalPosition.TotalSeconds;
         Store.Update(s =>
         {
             s.Queue = items;
@@ -887,7 +933,7 @@ internal static class Player
     /// <summary>Saves where we are in the song now and then while playing (so a restart picks up there).</summary>
     public static void SavePosition()
     {
-        if (Current is null || DateTime.UtcNow - _lastSave < TimeSpan.FromSeconds(15)) return;
+        if (LocalCurrent is null || DateTime.UtcNow - _lastSave < TimeSpan.FromSeconds(15)) return;
         Save();
     }
 

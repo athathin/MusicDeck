@@ -8,7 +8,7 @@ namespace MusicDeck;
 internal sealed partial class MainWindow
 {
     /// <summary>The settings window (the same in every Deck app).</summary>
-    public void ShowSettings() => K.Show(this, null,
+    public void ShowSettings(string? section = null) => K.Show(this, section,
         new DeckUpdates.SettingsSection("General", "\uE713", GeneralSettings),
         new DeckUpdates.SettingsSection("Music folder", "\uE8B7", FolderSettings),
         new DeckUpdates.SettingsSection("Sound", "\uE767", SoundSettings),
@@ -118,21 +118,21 @@ internal sealed partial class MainWindow
                     .Select(a => a.ToString()).Distinct().ToList();
                 var code = new TextBlock { Text = Link.Code(), FontSize = 30, FontWeight = FontWeights.SemiBold, Foreground = Ui.R("Accent"), Margin = new Thickness(0, 12, 0, 0) };
                 link.Children.Add(code);
-                link.Children.Add(Ui.Muted("To pair a phone: in MusicDeck on the phone, ⋮ › PC remote, pick this PC and type this code (good for ten minutes)." +
+                link.Children.Add(Ui.Muted("To pair a phone: in MusicDeck on the phone, tap the devices button (next to the song playing), pick Connect to a PC, then this PC, and type this code (good for ten minutes)." +
                     (addresses.Count > 0 ? $" If the phone doesn't find the PC, type its address: {string.Join(" or ", addresses)}." : ""), 12.5, new Thickness(0, 4, 0, 0)));
             }
             foreach (var phone in s.PairedPhones)
             {
                 var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-                var forget = PlainButton("", "Unpair", () => { Store.Update(x => x.PairedPhones = x.PairedPhones.Where(p => p.TokenHash != phone.TokenHash).ToList()); K.Refresh(); });
+                var forget = PlainButton("", "Unpair", () => { Store.Update(x => x.PairedPhones = x.PairedPhones.Where(p => p.TokenHash != phone.TokenHash).ToList()); Remote.Forget(phone.Name); K.Refresh(); });
                 DockPanel.SetDock(forget, Dock.Right);
                 row.Children.Add(forget);
                 row.Children.Add(new TextBlock { Text = "Paired: " + phone.Name, FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center });
                 link.Children.Add(row);
             }
         }
-        var page = K.Stack(K.Heading("Phone link", first: true), K.Switch("Let the phone see and control the music here",
-            "The phone shows what's playing here and works as a remote, and the music can move between the PC and the phone mid-song. Home network only; Windows may ask once to let MusicDeck through its firewall (allow it on private networks).",
+        var page = K.Stack(K.Heading("Phone link", first: true), K.Switch("Play on the phone or the PC",
+            "Like Spotify's devices: the devices button next to the volume moves the music between this PC and your phone mid-song, and the controls on either one then run the device that's playing. Home network only; Windows may ask once to let MusicDeck through its firewall (allow it on private networks).",
             s.PhoneLink, v => { Store.Update(x => x.PhoneLink = v); K.Refresh(); }));
         if (s.PhoneLink) page.Children.Add(K.Card("Pairing", null, link));
         return page;
