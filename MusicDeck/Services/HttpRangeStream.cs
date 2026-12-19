@@ -11,7 +11,7 @@ namespace MusicDeck.Services;
 /// </summary>
 internal sealed class HttpRangeStream : Stream
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     /// <summary>YouTube slows down requests for a whole file: a megabyte at a time (about a minute of music).</summary>
     private const long Piece = 1 << 20;
 

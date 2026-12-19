@@ -325,7 +325,7 @@ internal static class Player
         {
             try
             {
-                var track = await OpenAsync(song);
+                var track = await OpenInTime(song);
                 if (from is { } at && at > TimeSpan.Zero) track.Seek(at);
                 await _ui.InvokeAsync(() =>
                 {
@@ -390,6 +390,26 @@ internal static class Player
         // go on to the next one, unless everything fails (no internet, say)
         if (++_failuresInARow < 5 && NextIndex(manual: false) is { } n && n != _index) PlayAt(n);
         else _failuresInARow = 0;
+    }
+
+    /// <summary>How long a stream may take to start before it's given up and the next song plays.</summary>
+    private static readonly TimeSpan OpenLimit = TimeSpan.FromSeconds(25);
+
+    /// <summary>
+    /// <see cref="OpenAsync"/>, given up after <see cref="OpenLimit"/>: YouTube now and then refuses a song's pieces, and the
+    /// retries (other reader, own downloader, a new address) could leave it loading for minutes. A song that still opens
+    /// after that is closed.
+    /// </summary>
+    private static async Task<OpenTrack> OpenInTime(Song song)
+    {
+        // on its own task: opening blocks inside Windows' reader before it first waits, and the limit has to be counting
+        var opening = Task.Run(() => OpenAsync(song));
+        try { return await opening.WaitAsync(OpenLimit); }
+        catch (TimeoutException)
+        {
+            _ = opening.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); }, TaskScheduler.Default);
+            throw new TimeoutException($"{(song.IsStream ? song.SourceName : "the file")} didn't send it in time");
+        }
     }
 
     /// <summary>Opens a song: a file directly, a stream through its address (asked for again once if the old one expired).</summary>

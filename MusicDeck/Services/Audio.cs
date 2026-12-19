@@ -203,7 +203,7 @@ internal sealed class OpenTrack : IDisposable
     {
         if (_reader is not IExactSeek exact) return;
         var at = _reader.CurrentTime;
-        _reader.Read([], 0, 0);   // the decoder NAudio reads with exists (it makes its own on the first read)
+        _ = _reader.Read([], 0, 0);   // the decoder NAudio reads with exists (it makes its own on the first read)
         var found = exact.Landing(at);
         _reader.CurrentTime = at;   // asking moved the decoder: NAudio seeks there again on its next read
         if (found is not { } landing) return;
