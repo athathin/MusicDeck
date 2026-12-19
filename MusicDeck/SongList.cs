@@ -106,6 +106,23 @@ internal sealed class SongList
             Box.ContextMenu = Menu(selected.Select(r => r.Song).ToList(), selected.Select(r => _rows.IndexOf(r)).ToList());
         };
         Box.ContextMenu = new ContextMenu();
+        // a streamed song the pointer rests on: its address is looked up already, so it starts sooner when played
+        var hover = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        SongRow? hovered = null;
+        hover.Tick += (_, _) =>
+        {
+            hover.Stop();
+            if (hovered is { Song.IsStream: true } r) Streaming.Warm(r.Song);
+        };
+        Box.MouseMove += (_, e) =>
+        {
+            var row = ItemUnder(e.OriginalSource);
+            if (row == hovered) return;
+            hovered = row;
+            hover.Stop();
+            if (row is { Song.IsStream: true }) hover.Start();
+        };
+        Box.MouseLeave += (_, _) => { hovered = null; hover.Stop(); };
         Player.Changed += MarkPlaying;
         Downloads.Changed += DownloadsChanged;
         Box.Unloaded += (_, _) => { Player.Changed -= MarkPlaying; Downloads.Changed -= DownloadsChanged; };

@@ -61,3 +61,44 @@ internal sealed class Marquee : Canvas
         _move.BeginAnimation(TranslateTransform.XProperty, a);
     }
 }
+
+/// <summary>
+/// A title and a button right after it (the favorite heart): the title takes the width it needs, up to the room the button
+/// leaves; a longer one slides (<see cref="Marquee"/>). Both are centred on the line.
+/// </summary>
+internal sealed class TitleRow : Panel
+{
+    public TitleRow(UIElement title, UIElement after)
+    {
+        Children.Add(title);
+        Children.Add(after);
+    }
+
+    private double _natural;   // the title's whole width
+
+    private (double Title, double After) Widths(double room)
+    {
+        var after = Children[1].DesiredSize.Width;
+        return (Math.Min(_natural, Math.Max(0, room - after)), after);
+    }
+
+    protected override Size MeasureOverride(Size constraint)
+    {
+        Children[1].Measure(constraint);
+        Children[0].Measure(new Size(double.PositiveInfinity, constraint.Height));
+        _natural = Children[0].DesiredSize.Width;
+        var (title, after) = Widths(constraint.Width);
+        // measured again at the width it gets: asking for its whole width would keep it from being narrower (no clip, no slide)
+        Children[0].Measure(new Size(title, constraint.Height));
+        return new Size(title + after, Math.Max(Children[0].DesiredSize.Height, Children[1].DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        var (title, after) = Widths(size.Width);
+        double Top(UIElement e) => Math.Max(0, (size.Height - e.DesiredSize.Height) / 2);
+        Children[0].Arrange(new Rect(0, Top(Children[0]), title, Children[0].DesiredSize.Height));
+        Children[1].Arrange(new Rect(title, Top(Children[1]), after, Children[1].DesiredSize.Height));
+        return size;
+    }
+}

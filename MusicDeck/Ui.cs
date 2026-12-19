@@ -17,12 +17,15 @@ internal static class Ui
     public static void AutomationName(DependencyObject element, string name) => System.Windows.Automation.AutomationProperties.SetName(element, name);
 
     private static readonly Dictionary<string, SolidColorBrush> Brushes = [];
+    private static bool _hexLight;
 
-    /// <summary>A frozen brush for "#RRGGBB" (kept: the pages ask for the same few colors over and over).</summary>
+    /// <summary>A frozen brush for a dark-look "#RRGGBB", in the look on screen (kept: the pages ask for the same few colors over and over).</summary>
     public static SolidColorBrush Hex(string hex)
     {
+        // a theme switch makes the kept brushes the other look's
+        if (_hexLight != DeckUpdates.Theme.IsLight) { Brushes.Clear(); _hexLight = DeckUpdates.Theme.IsLight; }
         if (Brushes.TryGetValue(hex, out var b)) return b;
-        b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b = new SolidColorBrush(DeckUpdates.Theme.Map((Color)ColorConverter.ConvertFromString(hex)));
         b.Freeze();
         return Brushes[hex] = b;
     }

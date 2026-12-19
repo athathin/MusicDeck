@@ -148,9 +148,9 @@ internal sealed partial class MainWindow
             stream.Children.Add(Choice("Search on", StreamSources, s.SearchSource, v => Store.Update(x => x.SearchSource = v)));
             stream.Children.Add(Choice("Streaming quality", [("saver", "Data saver (about 60 kbps)"), ("normal", "Normal (AAC, 128 kbps)"), ("best", "Best (Opus, about 130 kbps: the cleanest YouTube has)")],
                 s.StreamQuality, v => Store.Update(x => x.StreamQuality = v)));
-            stream.Children.Add(Choice("Download quality", [("normal", "Normal (AAC, 128 kbps, about 1 MB a minute)"), ("small", "Smaller files (AAC, about 50 kbps)")],
+            stream.Children.Add(Choice("Download quality", [("best", "Best (Opus, about 130 kbps: the cleanest YouTube has, .opus files)"), ("normal", "Normal (AAC, 128 kbps, .m4a files)"), ("small", "Smaller files (AAC, about 50 kbps)")],
                 s.DownloadQuality, v => Store.Update(x => x.DownloadQuality = v)));
-            stream.Children.Add(Ui.Muted("Right-click streamed songs › Download saves them to Music\\Downloads (.m4a, with title, artist and cover). Playlists with them then play the files, also offline, and SyncDeck brings them to the phone.", 12.5, new Thickness(0, 8, 0, 0)));
+            stream.Children.Add(Ui.Muted("Right-click streamed songs › Download saves them to Music\\Downloads (.opus or .m4a, with title, artist and cover). Playlists with them then play the files, also offline, and SyncDeck brings them to the phone.", 12.5, new Thickness(0, 8, 0, 0)));
             var off = PlainButton("", "Turn streaming off", () =>
             {
                 if (!Dialog.Confirm(K.Open ?? this, "Turn streaming off?", "yt-dlp is removed from this PC. Streamed songs in playlists stay there and play again when you turn it back on.", "Turn off")) return;

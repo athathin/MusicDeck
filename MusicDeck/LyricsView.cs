@@ -15,6 +15,7 @@ internal sealed class LyricsView
     private readonly Song _song;
     private readonly bool _big;
     private readonly StackPanel _panel = new();
+    private TextBlock? _pressed;
     private LyricsText? _lyrics;
     private int _line = -2;
     private int _delay;
@@ -26,7 +27,12 @@ internal sealed class LyricsView
         _song = song;
         _big = big;
         _panel.Margin = new Thickness(0, 0, 12, big ? 200 : 40);
-        Element = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _panel };
+        // not focusable: a click focusing it made the Now playing column scroll it into view, and the line under the
+        // pointer when the button came up (the one that played) was another than the one pressed
+        Element = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = _panel, Focusable = false };
+        // the next line starting moved the lines under the pointer, and a click then played the line after the one aimed
+        // at: while the pointer is on the lyrics they stay put, and catch up when it leaves
+        Element.MouseLeave += (_, _) => _line = -2;
         Fill();
     }
 
@@ -95,7 +101,13 @@ internal sealed class LyricsView
             if (lyrics.Timed)
             {
                 var jump = at;
-                line.MouseLeftButtonUp += (_, _) => { if (Player.Current?.Id == _song.Id) Player.Seek(jump + TimeSpan.FromMilliseconds(_delay)); };
+                // the line pressed and let go of is the one that plays
+                line.MouseLeftButtonDown += (_, _) => _pressed = line;
+                line.MouseLeftButtonUp += (_, _) =>
+                {
+                    if (_pressed == line && Player.Current?.Id == _song.Id) Player.Seek(jump + TimeSpan.FromMilliseconds(_delay));
+                    _pressed = null;
+                };
             }
             _panel.Children.Add(line);
         }
@@ -148,6 +160,7 @@ internal sealed class LyricsView
         _line = line;
         for (var i = 0; i < lyrics.Lines.Count && i < _panel.Children.Count; i++)
             if (_panel.Children[i] is TextBlock t) t.Foreground = i == line ? Ui.R("Text") : i < line ? Ui.Hex("#6B6E80") : Ui.R("Muted");
+        if (Element.IsMouseOver) return;
         if (line >= 0 && line < _panel.Children.Count && _panel.Children[line] is FrameworkElement el)
         {
             try

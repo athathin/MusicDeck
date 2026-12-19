@@ -352,7 +352,7 @@
                         <Border x:Name="B" Background="Transparent" CornerRadius="6" Padding="12,7">
                             <DockPanel>
                                 <!-- a menu item with its own items ("Move to page") opens them to the side -->
-                                <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="›" Margin="14,0,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed" />
+                                <TextBlock x:Name="Arrow" DockPanel.Dock="Right" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed" />
                                 <!-- the shortcut (Ctrl+C), when the item has one -->
                                 <TextBlock x:Name="Keys" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Margin="24,0,0,0" Foreground="{StaticResource Muted}" />
                                 <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
@@ -397,7 +397,7 @@
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
                                     <Border x:Name="Box" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8">
-                                        <TextBlock Text="▾" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{StaticResource Muted}" />
+                                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{StaticResource Muted}" />
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">

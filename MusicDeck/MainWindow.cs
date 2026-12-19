@@ -73,6 +73,8 @@ internal sealed partial class MainWindow : Window
         Stats.Changed += () => Soon("Playlists");
         Player.Changed += PlayerChanged;
         Link.Changed += () => Dispatcher.BeginInvoke(DeckUpdates.SettingsKit.Refresh);
+        // a theme switch: the page, the Now playing column and the bar are drawn again (colors kept for hover and the like follow)
+        DeckUpdates.Theme.Changed += () => { Redraw(); UpdateColumn(true); UpdateBar(); };
         SetUpTaskbar();
         _redrawSoon.Tick += (_, _) =>
         {
@@ -255,7 +257,7 @@ internal sealed partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 260 });
 
-        // left: cover, title, artist, heart
+        // left: cover, then the title with the heart right after it, then the artist
         var left = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
         _barCover = new Grid { Width = 56, Height = 56, Cursor = Cursors.Hand };
         _barCover.MouseLeftButtonUp += (_, _) => { if (ActualWidth >= 1040) { if (!Store.Current.NowPlayingColumn) ToggleColumn(); } else Go("Playing"); };
@@ -266,13 +268,12 @@ internal sealed partial class MainWindow : Window
             if (Player.Current is { } s) Playlists.SetFavorite(s, !Playlists.IsFavorite(s));
             Dispatcher.BeginInvoke(UpdateBar, System.Windows.Threading.DispatcherPriority.Background);
         });
-        DockPanel.SetDock(_barHeart, Dock.Right);
-        left.Children.Add(_barHeart);
+        _barHeart.Margin = new Thickness(4, -6, 0, -6);   // right after the title, without making its line taller
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) };
         _barArtist.Foreground = Ui.R("Muted");
         _barTitle.Block.FontSize = 14;
         _barTitle.Block.FontWeight = FontWeights.SemiBold;
-        names.Children.Add(_barTitle);
+        names.Children.Add(new TitleRow(_barTitle, _barHeart));
         names.Children.Add(_barArtist);
         left.Children.Add(names);
         // right-click the song playing (its title or cover): the song's own menu and the sleep timer

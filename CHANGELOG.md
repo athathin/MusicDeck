@@ -3,6 +3,22 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.4.1 (19 Dec 2026)
+
+Changed:
+- Switching between Dark and Light in Settings changes the look at once, without a restart, and the music keeps playing.
+- The heart (favourite) sits right after the song's title, in the player bar and in the Now playing column.
+- Bigger arrows on the drop-down lists and on menus that open more choices.
+- Better sound for saved songs: Download quality "Best" (the new default) saves YouTube's Opus audio as .opus,
+  the best it offers for free. Streams already play at the best quality.
+- Songs start sooner: the YouTube address of a song is looked up while you search and point at it, before you press play.
+- Volume levelling matches Spotify's default level (-14 LUFS, was -16), so songs no longer sound quieter.
+
+Fixed:
+- Clicking an earlier line in the lyrics played from a few seconds before it, so the lyrics were out of step:
+  jumping in a song now lands exactly where asked. The lyrics also stay still while the pointer is on them,
+  so the line clicked is the one that plays.
+
 ## 0.4.0 (13 Dec 2026)
 
 New:

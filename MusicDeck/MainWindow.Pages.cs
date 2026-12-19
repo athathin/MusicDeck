@@ -473,6 +473,7 @@ internal sealed partial class MainWindow
                 save.Visibility = CanFollow(q) && found.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 Show();
                 if (playFirst && found.Count > 0) Player.PlayList(found, 0);
+                else foreach (var song in found.Take(3)) Streaming.Warm(song);   // the likeliest picks start sooner
             }
             catch (OperationCanceledException) { }
             catch (Exception e)

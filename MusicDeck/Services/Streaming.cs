@@ -361,10 +361,18 @@ internal static partial class Streaming
         _ => "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/best[ext=mp4][acodec^=mp4a]"
     };
 
-    /// <summary>Downloads are AAC .m4a always (plays everywhere, Android's library included): normal or small.</summary>
-    public static string DownloadFormat => Store.Current.DownloadQuality == "small"
-        ? "139/bestaudio[ext=m4a][abr<80]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]"
-        : "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]";
+    /// <summary>
+    /// Downloads: best = YouTube's Opus (saved as .opus, see <see cref="OggOpus"/>), normal = AAC .m4a, small = AAC about
+    /// 50 kbps. Best falls back to AAC when a video has no Opus.
+    /// </summary>
+    public static string DownloadFormat => Store.Current.DownloadQuality switch
+    {
+        "small" => "139/bestaudio[ext=m4a][abr<80]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]",
+        "normal" => AacDownloadFormat,
+        _ => "251/bestaudio[ext=webm][acodec=opus]/" + AacDownloadFormat
+    };
+
+    public const string AacDownloadFormat = "140/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]";
 
     /// <summary>
     /// The audio's address for a video, in the streaming quality (or [format]). Addresses last about six hours: they're kept
@@ -386,16 +394,54 @@ internal static partial class Streaming
         }
         format ??= StreamFormat;
         var key = id + "|" + format;
+        Task<string> asking;
         lock (Resolved)
         {
             if (Resolved.TryGetValue(key, out var r) && r.Until > DateTime.UtcNow) return r.Url;
+            // already being asked (looked up ahead, see Warm): wait for that answer instead of asking yt-dlp twice
+            if (!Asking.TryGetValue(key, out asking!)) Asking[key] = asking = Ask(id, format, key);
         }
-        var output = await Run(["-f", format, "-g", "--no-playlist", "--no-warnings", Link(id)], TimeSpan.FromSeconds(60), cancel);
-        var url = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(l => l.StartsWith("http", StringComparison.Ordinal))
-                  ?? throw new IOException("YouTube didn't give an address for this song.");
-        url = await Reachable(url, cancel);
-        lock (Resolved) Resolved[key] = (url, DateTime.UtcNow.AddHours(4));
-        return url;
+        return await asking.WaitAsync(cancel);
+    }
+
+    private static readonly Dictionary<string, Task<string>> Asking = [];
+
+    private static async Task<string> Ask(string id, string format, string key)
+    {
+        try
+        {
+            var output = await Run(["-f", format, "-g", "--no-playlist", "--no-warnings", Link(id)], TimeSpan.FromSeconds(60), CancellationToken.None);
+            var url = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(l => l.StartsWith("http", StringComparison.Ordinal))
+                      ?? throw new IOException("YouTube didn't give an address for this song.");
+            url = await Reachable(url, CancellationToken.None);
+            lock (Resolved) Resolved[key] = (url, DateTime.UtcNow.AddHours(4));
+            return url;
+        }
+        finally
+        {
+            lock (Resolved) Asking.Remove(key);
+        }
+    }
+
+    private static readonly SemaphoreSlim Warming = new(2, 2);
+
+    /// <summary>
+    /// Looks up a streamed song's address ahead (a search's first results, a song the pointer rests on): yt-dlp takes a few
+    /// seconds, so the song starts that much sooner when it's played. Two at a time; failures are left for the real play.
+    /// </summary>
+    public static void Warm(Song song)
+    {
+        if (!Ready || !song.IsYouTube || Downloads.FileFor(song) is { } saved && File.Exists(saved)) return;
+        var key = song.StreamId + "|" + StreamFormat;
+        lock (Resolved)
+            if (Asking.ContainsKey(key) || Resolved.TryGetValue(key, out var r) && r.Until > DateTime.UtcNow) return;
+        _ = Task.Run(async () =>
+        {
+            await Warming.WaitAsync();
+            try { await AudioUrl(song.StreamId); }
+            catch { }
+            finally { Warming.Release(); }
+        });
     }
 
     private static readonly HttpClient Probe = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(4) }) { Timeout = TimeSpan.FromSeconds(8) };

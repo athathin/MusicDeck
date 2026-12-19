@@ -91,7 +91,7 @@ internal sealed class OpenTrack : IDisposable
     public static readonly WaveFormat Format = WaveFormat.CreateIeeeFloatWaveFormat(Rate, 2);
 
     public Song Song { get; }
-    private readonly MediaFoundationReader _reader;
+    private readonly WaveStream _reader;
     private readonly IDisposable? _source;
     private ISampleProvider _samples, _played;
     private readonly object _gate = new();
@@ -100,7 +100,7 @@ internal sealed class OpenTrack : IDisposable
     private double _speed = 1;
     private bool _keepPitch = true;
 
-    private OpenTrack(Song song, MediaFoundationReader reader, IDisposable? source = null)
+    private OpenTrack(Song song, WaveStream reader, IDisposable? source = null)
     {
         Song = song;
         _reader = reader;
@@ -111,8 +111,12 @@ internal sealed class OpenTrack : IDisposable
     /// <summary>Opens a file or an address (blocks while Media Foundation reads its start: call it off the UI thread).</summary>
     public static OpenTrack Open(Song song, string source)
     {
-        var reader = new MediaFoundationReader(source, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true, SingleReaderObject = false });
-        return new OpenTrack(song, reader) { Path = source.Contains("://") ? null : source };
+        var file = !source.Contains("://");
+        // .opus: Windows can't decode Ogg Opus, MusicDeck does it itself (OpusFileReader)
+        WaveStream reader = file && OpusFileReader.Is(source)
+            ? new OpusFileReader(source)
+            : new ExactFileReader(source, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true, SingleReaderObject = false });
+        return new OpenTrack(song, reader) { Path = file ? source : null };
     }
 
     /// <summary>The file it plays (null for streams).</summary>
@@ -124,7 +128,7 @@ internal sealed class OpenTrack : IDisposable
         var stream = new HttpRangeStream(url);
         try
         {
-            var reader = new StreamMediaFoundationReader(stream, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true, SingleReaderObject = false });
+            var reader = new ExactStreamReader(stream, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true, SingleReaderObject = false });
             return new OpenTrack(song, reader, stream);
         }
         catch
@@ -140,7 +144,7 @@ internal sealed class OpenTrack : IDisposable
         var stream = new System.IO.MemoryStream(bytes, writable: false);
         try
         {
-            var reader = new StreamMediaFoundationReader(stream, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true, SingleReaderObject = false });
+            var reader = new ExactStreamReader(stream, new MediaFoundationReader.MediaFoundationReaderSettings { RequestFloatOutput = true, SingleReaderObject = false });
             return new OpenTrack(song, reader, stream);
         }
         catch
@@ -187,6 +191,31 @@ internal sealed class OpenTrack : IDisposable
             _played = Math.Abs(_speed - 1) > 0.001 ? new TempoProvider(_samples, _speed, _keepPitch) : _samples;
             _start = to;
             _framesOut = 0;
+            _exactTo = to;
+        }
+    }
+
+    // where the last seek asked to be: the sound is skipped up to it on the next read (on the playing thread, where the
+    // decoder is used), since Media Foundation can start up to seconds before it
+    private TimeSpan? _exactTo;
+
+    private void SkipToExact(TimeSpan to)
+    {
+        if (_reader is not IExactSeek exact) return;
+        var at = _reader.CurrentTime;
+        _reader.Read([], 0, 0);   // the decoder NAudio reads with exists (it makes its own on the first read)
+        var found = exact.Landing(at);
+        _reader.CurrentTime = at;   // asking moved the decoder: NAudio seeks there again on its next read
+        if (found is not { } landing) return;
+        var gap = to - landing;
+        if (gap <= TimeSpan.FromMilliseconds(5) || gap > TimeSpan.FromSeconds(30)) return;
+        var left = (long)(gap.TotalSeconds * Rate) * 2;
+        var skip = new float[Math.Min(left, Rate)];
+        while (left > 0)
+        {
+            var n = _samples.Read(skip, 0, (int)Math.Min(left, skip.Length));
+            if (n <= 0) break;
+            left -= n;
         }
     }
 
@@ -234,6 +263,11 @@ internal sealed class OpenTrack : IDisposable
                 var left = (long)((end - Position).TotalSeconds * Rate / _speed) * 2;
                 if (left <= 0) return 0;
                 if (left < count) count = (int)left;
+            }
+            if (_exactTo is { } exactTo)
+            {
+                _exactTo = null;
+                SkipToExact(exactTo);
             }
             var n = _played.Read(buffer, offset, count);
             _framesOut += n / 2 * _speed;
@@ -445,7 +479,7 @@ internal sealed class Feed : ISampleProvider
 /// </summary>
 internal sealed class Leveler(ISampleProvider source) : ISampleProvider
 {
-    private const double Target = 0.16;          // about -16 dBFS RMS
+    private const double Target = 0.17;          // about -15.4 dBFS RMS: songs come out near -14 LUFS, Spotify's default level
     private const double MaxUp = 2.8, MaxDown = 0.25;   // +9 dB, -12 dB
     private const double PeakRoom = 0.92;        // raised peaks stay under the soft limit (it would sound crackly)
     private double _level = -1, _gain = 1, _peak;

@@ -136,11 +136,13 @@ internal sealed class Settings
     /// <summary>The user said yes to downloading yt-dlp for streaming.</summary>
     public bool StreamingOn { get; set; }
     /// <summary>"saver" (about 60 kbps), "normal" (AAC 128 kbps) or "best" (Opus about 130 kbps).</summary>
-    public string StreamQuality { get; set; } = "normal";
+    public string StreamQuality { get; set; } = "best";
     /// <summary>Where the Stream page searches: "youtube", "soundcloud", "bandcamp" or "all".</summary>
     public string SearchSource { get; set; } = "youtube";
-    /// <summary>"normal" (AAC 128 kbps) or "small" (AAC about 50 kbps).</summary>
-    public string DownloadQuality { get; set; } = "normal";
+    /// <summary>"best" (Opus about 130 kbps, .opus), "normal" (AAC 128 kbps) or "small" (AAC about 50 kbps).</summary>
+    public string DownloadQuality { get; set; } = "best";
+    /// <summary>0.8: streaming and downloads were moved up to the best quality once (the old default was "normal").</summary>
+    public bool BestQualityOnce { get; set; }
     /// <summary>Volume levelling: every song about as loud as the others.</summary>
     public bool Level { get; set; } = true;
     /// <summary>Seconds songs overlap (0: off).</summary>
@@ -211,8 +213,17 @@ internal static class Store
     {
         try
         {
-            if (File.Exists(Paths.Settings))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(Paths.Settings)) ?? new Settings();
+            if (File.Exists(Paths.Settings) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(Paths.Settings)) is { } s)
+            {
+                if (!s.BestQualityOnce)
+                {
+                    // the old default ("normal") becomes the best quality; a choice of data saver or small files stays
+                    if (s.StreamQuality == "normal") s.StreamQuality = "best";
+                    if (s.DownloadQuality == "normal") s.DownloadQuality = "best";
+                    s.BestQualityOnce = true;
+                }
+                return s;
+            }
         }
         catch (Exception e) { Log.Write(e, "Settings"); }
         return new Settings();

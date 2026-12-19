@@ -69,13 +69,12 @@ internal sealed partial class MainWindow
         var fav = Playlists.IsFavorite(song);
         var heart = Ui.IconButton(fav ? "\uEB52" : "\uEB51", "Favorite", () => { Playlists.SetFavorite(song, !Playlists.IsFavorite(song)); UpdateBar(); UpdateColumn(true); });
         ((TextBlock)heart.Content).Foreground = fav ? Ui.R("Accent") : Ui.R("Text");
-        DockPanel.SetDock(heart, Dock.Right);
-        names.Children.Add(heart);
+        heart.Margin = new Thickness(4, -6, 0, -6);
         var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var title = new Marquee { Text = song.Title };
         title.Block.FontSize = 20;
         title.Block.FontWeight = FontWeights.SemiBold;
-        titles.Children.Add(title);
+        titles.Children.Add(new TitleRow(title, heart));
         titles.Children.Add(new TextBlock { Text = song.ArtistOrUnknown, FontSize = 13.5, Foreground = Ui.R("Muted"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
         names.Children.Add(titles);
         stack.Children.Add(names);

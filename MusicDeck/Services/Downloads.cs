@@ -6,8 +6,9 @@ using System.Text.RegularExpressions;
 namespace MusicDeck.Services;
 
 /// <summary>
-/// Saving streamed songs: the audio (AAC .m4a, plays everywhere, also on the phone after SyncDeck brings it) goes to
-/// Music\Downloads as "Artist - Title.m4a" with its title, artist and cover written in, and every playlist that had the
+/// Saving streamed songs: the audio (YouTube's Opus as .opus at the best quality, else AAC .m4a; both play on the phone
+/// after SyncDeck brings them) goes to Music\Downloads as "Artist - Title.opus" / ".m4a" with its title, artist and cover
+/// written in, and every playlist that had the
 /// YouTube link gets the file instead. One download at a time, in the order asked.
 /// </summary>
 internal static partial class Downloads
@@ -49,9 +50,10 @@ internal static partial class Downloads
         if (known is not null) return known.Id;
         var path = Path.Combine(Folder, FileName(stream));
         if (File.Exists(path)) return path;
-        // a Bandcamp song saved as .mp3 (or a match saved under the other ending)
-        var other = Path.ChangeExtension(path, Path.GetExtension(path) == ".mp3" ? ".m4a" : ".mp3");
-        return File.Exists(other) ? other : null;
+        // saved as Opus, a Bandcamp song saved as .mp3 (or a match saved under another ending)
+        foreach (var ending in (string[])[".opus", ".m4a", ".mp3"])
+            if (Path.ChangeExtension(path, ending) is var other && File.Exists(other)) return other;
+        return null;
     }
 
     public static string FileName(Song s)
@@ -188,21 +190,23 @@ internal static partial class Downloads
                 File.Move(part, path, overwrite: true);
                 return path;
             }
-            long length;
-            await using (var to = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
+            await Fetch(url, part, progress);
+            // YouTube's Opus comes in a .webm: repacked as .opus (the sound as it is); AAC if that can't be done
+            if (IsWebm(part))
             {
-                length = await Length(url);
-                long done = 0;
-                var last = -1;
-                // a piece at a time: YouTube slows down one long request
-                while (done < length)
+                var opus = Path.ChangeExtension(part, ".opus");
+                try
                 {
-                    var end = Math.Min(done + Piece, length) - 1;
-                    var data = await Fetch(url, done, end);
-                    await to.WriteAsync(data);
-                    done += data.Length;
-                    var pct = (int)(done * 100 / length);
-                    if (pct != last) progress(last = pct);
+                    await File.WriteAllBytesAsync(opus, OggOpus.FromWebm(await File.ReadAllBytesAsync(part)));
+                    File.Delete(part);
+                    part = opus;
+                    path = Path.ChangeExtension(path, ".opus");
+                }
+                catch (InvalidDataException e)
+                {
+                    Log.Write($"Couldn't save {song.Title} as Opus ({e.Message}); saving it as AAC");
+                    try { File.Delete(opus); } catch { }
+                    await Fetch(await Streaming.AudioUrl(streamId, Streaming.AacDownloadFormat), part, progress);
                 }
             }
             Tag(part, song, source);
@@ -215,6 +219,31 @@ internal static partial class Downloads
             try { File.Delete(part); } catch { }
             throw;
         }
+    }
+
+    /// <summary>Downloads an address into a file, a piece at a time (YouTube slows down one long request).</summary>
+    private static async Task Fetch(string url, string file, Action<int> progress)
+    {
+        await using var to = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None);
+        var length = await Length(url);
+        long done = 0;
+        var last = -1;
+        while (done < length)
+        {
+            var end = Math.Min(done + Piece, length) - 1;
+            var data = await Fetch(url, done, end);
+            await to.WriteAsync(data);
+            done += data.Length;
+            var pct = (int)(done * 100 / length);
+            if (pct != last) progress(last = pct);
+        }
+    }
+
+    private static bool IsWebm(string file)
+    {
+        using var f = File.OpenRead(file);
+        var start = new byte[4];
+        return f.Read(start, 0, 4) == 4 && OggOpus.IsWebm(start);
     }
 
     private static async Task<long> Length(string url)
@@ -255,8 +284,8 @@ internal static partial class Downloads
     {
         try
         {
-            var mp3 = path.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase);
-            using var file = TagLib.File.Create(new TagLib.File.LocalFileAbstraction(path), mp3 ? "audio/mpeg" : "audio/mp4", TagLib.ReadStyle.Average);
+            var mime = Path.GetExtension(path).ToLowerInvariant() switch { ".mp3" => "audio/mpeg", ".opus" => "taglib/opus", _ => "audio/mp4" };
+            using var file = TagLib.File.Create(new TagLib.File.LocalFileAbstraction(path), mime, TagLib.ReadStyle.Average);
             file.Tag.Title = song.Title;
             if (song.Artist.Length > 0) file.Tag.Performers = [song.Artist];
             if (song.Album.Length > 0) file.Tag.Album = song.Album;
