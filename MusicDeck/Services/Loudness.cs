@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text;
 
 namespace MusicDeck.Services;
@@ -11,7 +11,7 @@ namespace MusicDeck.Services;
 /// </summary>
 internal static class Loudness
 {
-    public const double TargetLufs = -14;   // Spotify's default ("Normal") level
+    public const double TargetLufs = -14;   // the usual level of music apps
     private const double MaxUpDb = 9, MaxDownDb = -12, PeakRoom = 0.98;
     private const string Header = "# MusicDeck loudness: path\tsize\tLUFS\tpeak";
 

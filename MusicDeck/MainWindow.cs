@@ -365,7 +365,7 @@ internal sealed partial class MainWindow : Window
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
 
-        // like Spotify: a band under the bar while the music plays on the phone
+        // a band under the bar while the music plays on the phone
         _deviceStrip.Child = _deviceText;
         _deviceStrip.Cursor = Cursors.Hand;
         _deviceStrip.MouseLeftButtonUp += (_, _) => OpenDeviceMenu();
@@ -388,7 +388,7 @@ internal sealed partial class MainWindow : Window
         Lit(_deviceButton, on is not null, on is null ? "Play on another device" : "Playing on " + on);
     }
 
-    /// <summary>Like Spotify's devices list: this PC and the paired phones that are reachable now.</summary>
+    /// <summary>Where the music can play: this PC and the paired phones that are reachable now.</summary>
     private void OpenDeviceMenu()
     {
         var menu = new ContextMenu { PlacementTarget = _deviceButton, Placement = PlacementMode.Top };

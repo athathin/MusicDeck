@@ -3,10 +3,18 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.5.1 (19 Dec 2026)
+
+Fixed:
+- Pausing, playing or jumping to another point of the song from the phone sometimes didn't stick, or showed the old
+  state for a moment: each device now keeps showing what was asked for until the other one has done it, and the
+  phone and the PC send "play" or "pause" instead of "play/pause", so they can't end up flipped.
+- Pausing a song that's still starting now stops it instead of letting it start.
+
 ## 0.5.0 (19 Dec 2026)
 
 Changed:
-- **Play on another device**, like Spotify: the new devices button next to the volume moves the music between this PC
+- **Play on another device**: the new devices button next to the volume moves the music between this PC
   and your phone mid-song (same queue, same song, same second). While it plays on the phone, the player bar, the
   mini player, the queue, the media keys and the tray run the phone, and a band under the bar says "Playing on <phone>".
   The phone app has the same button, so either one can take the music or control the other.
@@ -22,7 +30,7 @@ Changed:
 - Better sound for saved songs: Download quality "Best" (the new default) saves YouTube's Opus audio as .opus,
   the best it offers for free. Streams already play at the best quality.
 - Songs start sooner: the YouTube address of a song is looked up while you search and point at it, before you press play.
-- Volume levelling matches Spotify's default level (-14 LUFS, was -16), so songs no longer sound quieter.
+- Volume levelling aims at -14 LUFS (was -16), the usual level of music apps, so songs no longer sound quieter.
 - A long title slides using far less processor (about a fifth of what it took), and not at all while MusicDeck is
   minimized or in the tray.
 

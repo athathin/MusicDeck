@@ -69,7 +69,7 @@ internal sealed class LinkQueue
 
 /// <summary>
 /// The phone link: a phone paired once with a code, so either one can play the music and the other's controls run it
-/// (like Spotify's devices; see <see cref="Remote"/>). Plain HTTP on port 47870, home network only; a paired phone's
+/// (see <see cref="Remote"/>). Plain HTTP on port 47870, home network only; a paired phone's
 /// token on every request but pairing. UDP 47870 answers "where is MusicDeck?". The phone asks POST /phone over and over
 /// (waiting there for things to do); it controls the PC through GET /state and POST /control.
 /// </summary>
@@ -318,7 +318,7 @@ internal static class Link
         {
             case "toggle": Player.Toggle(); break;
             case "play": if (Player.State != PlayState.Playing) Player.Toggle(); break;
-            case "pause": Player.Pause(); break;
+            case "pause": Player.PauseHere(); break;   // (also stops a song still loading)
             case "next": Player.Next(); break;
             case "previous": Player.Previous(); break;
             case "seek": Player.Seek(TimeSpan.FromSeconds(Math.Max(0, c.Value ?? 0))); break;

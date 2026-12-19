@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -7,7 +7,7 @@ using MusicDeck.Services;
 namespace MusicDeck;
 
 /// <summary>
-/// The Now playing column on the right (like Spotify's): the cover, the title (sliding when it's long), the artist and
+/// The Now playing column on the right: the cover, the title (sliding when it's long), the artist and
 /// details, the lyrics, and what plays next. Shown or hidden with the bar's column button; hidden when the window is narrow.
 /// </summary>
 internal sealed partial class MainWindow

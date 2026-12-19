@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows.Threading;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
@@ -727,7 +727,7 @@ internal static class Player
 
     public static void Toggle()
     {
-        if (Remote.Active) { Remote.Send(new LinkCommand { Do = "toggle" }); return; }
+        if (Remote.Active) { Remote.Send(new LinkCommand { Do = State is PlayState.Playing or PlayState.Loading ? "pause" : "play" }); return; }
         switch (_state)
         {
             case PlayState.Playing: Pause(); break;

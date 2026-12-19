@@ -1,4 +1,4 @@
-﻿using NAudio.Dsp;
+using NAudio.Dsp;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
@@ -479,7 +479,7 @@ internal sealed class Feed : ISampleProvider
 /// </summary>
 internal sealed class Leveler(ISampleProvider source) : ISampleProvider
 {
-    private const double Target = 0.17;          // about -15.4 dBFS RMS: songs come out near -14 LUFS, Spotify's default level
+    private const double Target = 0.17;          // about -15.4 dBFS RMS: songs come out near -14 LUFS
     private const double MaxUp = 2.8, MaxDown = 0.25;   // +9 dB, -12 dB
     private const double PeakRoom = 0.92;        // raised peaks stay under the soft limit (it would sound crackly)
     private double _level = -1, _gain = 1, _peak;

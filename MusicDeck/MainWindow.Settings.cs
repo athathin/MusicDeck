@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using MusicDeck.Services;
 using K = DeckUpdates.SettingsKit;
@@ -132,7 +132,7 @@ internal sealed partial class MainWindow
             }
         }
         var page = K.Stack(K.Heading("Phone link", first: true), K.Switch("Play on the phone or the PC",
-            "Like Spotify's devices: the devices button next to the volume moves the music between this PC and your phone mid-song, and the controls on either one then run the device that's playing. Home network only; Windows may ask once to let MusicDeck through its firewall (allow it on private networks).",
+            "The devices button next to the volume moves the music between this PC and your phone mid-song, and the controls on either one then run the device that's playing. Home network only; Windows may ask once to let MusicDeck through its firewall (allow it on private networks).",
             s.PhoneLink, v => { Store.Update(x => x.PhoneLink = v); K.Refresh(); }));
         if (s.PhoneLink) page.Children.Add(K.Card("Pairing", null, link));
         return page;

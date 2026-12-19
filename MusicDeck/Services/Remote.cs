@@ -59,7 +59,7 @@ internal sealed class PhoneSync
 }
 
 /// <summary>
-/// The other device the controls play on (like Spotify's "devices available"). The PC is where the phone connects
+/// The other device the controls play on. The PC is where the phone connects
 /// (<see cref="Link"/>): a paired phone keeps asking it for things to do and says what it plays. When the music is on
 /// the phone, <see cref="Player"/> shows the phone's song and sends its controls there.
 /// </summary>
@@ -70,6 +70,10 @@ internal static class Remote
         public string Name { get; } = name;
         public DeviceState State = new();
         public DateTime Seen, StateAt;
+        // what the controls here just asked for: a state from the phone that doesn't show it yet is older (it was on its way)
+        public string? ExpectState;
+        public double? ExpectPosition;
+        public DateTime ExpectUntil;
         public readonly List<(LinkCommand Command, DateTime At)> Pending = [];
         public TaskCompletionSource Signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
@@ -201,10 +205,9 @@ internal static class Remote
                 var s = p.State;
                 switch (c.Do)
                 {
-                    case "toggle": Freeze(p); s.State = s.State is "playing" or "loading" ? "paused" : "playing"; break;
-                    case "pause": Freeze(p); s.State = "paused"; break;
-                    case "play": Freeze(p); s.State = "playing"; break;
-                    case "seek": s.Position = c.Value ?? 0; p.StateAt = DateTime.UtcNow; break;
+                    case "pause": Freeze(p); s.State = "paused"; Expect(p, "paused", null); break;
+                    case "play": Freeze(p); s.State = "playing"; Expect(p, "playing", null); break;
+                    case "seek": Freeze(p); s.Position = c.Value ?? 0; Expect(p, p.ExpectState, s.Position); break;
                     case "volume": s.Volume = c.Value ?? s.Volume; break;
                     case "shuffle": s.Shuffle = !s.Shuffle; break;
                     case "repeat": s.Repeat = s.Repeat switch { "off" => "all", "all" => "one", _ => "off" }; break;
@@ -212,6 +215,30 @@ internal static class Remote
             }
         }
         Raise();
+    }
+
+    private static void Expect(Phone p, string? state, double? position)
+    {
+        p.ExpectState = state;
+        p.ExpectPosition = position;
+        p.ExpectUntil = DateTime.UtcNow.AddSeconds(4);
+    }
+
+    /// <summary>
+    /// A state from the phone that doesn't show yet what the controls here asked for (it left the phone before the
+    /// command got there) keeps the asked-for state and position shown, for up to 4 s.
+    /// </summary>
+    private static void KeepAsked(Phone p, DeviceState incoming)
+    {
+        if (p.ExpectState is null && p.ExpectPosition is null) return;
+        if (DateTime.UtcNow > p.ExpectUntil) { p.ExpectState = null; p.ExpectPosition = null; return; }
+        var shown = p.State;
+        var shownAt = shown.Position + (shown.State == "playing" ? (DateTime.UtcNow - p.StateAt).TotalSeconds : 0);
+        var stateOk = p.ExpectState is null || (p.ExpectState == "playing" ? incoming.State is "playing" or "loading" : incoming.State == p.ExpectState);
+        var positionOk = p.ExpectPosition is null || Math.Abs(incoming.Position - shownAt) < 2.5;
+        if (stateOk && positionOk) { p.ExpectState = null; p.ExpectPosition = null; return; }
+        incoming.State = shown.State;
+        incoming.Position = shownAt;
     }
 
     /// <summary>Playing starts or stops: the position counted on so far becomes the shown one.</summary>
@@ -299,6 +326,7 @@ internal static class Remote
             if (!Phones.ContainsKey(name)) Phones[name] = p = new Phone(name);
             p.Seen = DateTime.UtcNow;
             sync.State.Name = name;
+            KeepAsked(p, sync.State);
             p.State = sync.State;
             p.StateAt = DateTime.UtcNow;
             if (name == _target) _queueVersion++;
