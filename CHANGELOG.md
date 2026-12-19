@@ -18,6 +18,8 @@ Fixed:
 - Clicking an earlier line in the lyrics played from a few seconds before it, so the lyrics were out of step:
   jumping in a song now lands exactly where asked. The lyrics also stay still while the pointer is on them,
   so the line clicked is the one that plays.
+- A song could stay on "loading" for minutes when YouTube held back its audio: if it hasn't started after 25 seconds,
+  MusicDeck says so and plays the next song.
 
 ## 0.4.0 (13 Dec 2026)
 
