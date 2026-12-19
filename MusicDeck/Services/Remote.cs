@@ -97,21 +97,28 @@ internal static class Remote
         Check.Tick += (_, _) =>
         {
             // the phone playing the music went away: the controls are this PC's again
-            if (_target is not null && !Alive(_target)) { _target = null; Raise(); }
-            else if (_target is not null && _givingSince != default && DateTime.UtcNow - _givingSince > TimeSpan.FromSeconds(6))
+            if (_target is null) Check.Stop();
+            else if (!Alive(_target)) { Target(null); Raise(); }
+            else if (_givingSince != default && DateTime.UtcNow - _givingSince > TimeSpan.FromSeconds(6))
             {
                 // asked for the music back and the phone never sent it: play here what was last known
                 _givingSince = default;
-                _target = null;
+                Target(null);
                 Raise();
             }
         };
-        Check.Start();
+    }
+
+    /// <summary>Where the controls go; the check for a phone gone quiet runs only while they go to one.</summary>
+    private static void Target(string? name)
+    {
+        _target = name;
+        if (name is null) Check.Stop(); else Check.Start();
     }
 
     /// <summary>The music plays on a phone (its name), not on this PC.</summary>
     public static bool Active => _target is not null;
-    public static string? Target => _target;
+    public static string? Playing => _target;
 
     /// <summary>Phones that are reachable now (their names).</summary>
     public static List<string> Devices()
@@ -194,9 +201,9 @@ internal static class Remote
                 var s = p.State;
                 switch (c.Do)
                 {
-                    case "toggle": s.State = s.State is "playing" or "loading" ? "paused" : "playing"; Pin(p); break;
-                    case "pause": s.State = "paused"; Pin(p); break;
-                    case "play": s.State = "playing"; Pin(p); break;
+                    case "toggle": Freeze(p); s.State = s.State is "playing" or "loading" ? "paused" : "playing"; break;
+                    case "pause": Freeze(p); s.State = "paused"; break;
+                    case "play": Freeze(p); s.State = "playing"; break;
                     case "seek": s.Position = c.Value ?? 0; p.StateAt = DateTime.UtcNow; break;
                     case "volume": s.Volume = c.Value ?? s.Volume; break;
                     case "shuffle": s.Shuffle = !s.Shuffle; break;
@@ -207,11 +214,11 @@ internal static class Remote
         Raise();
     }
 
-    /// <summary>Keeps the extrapolated position where it is when playing starts or stops.</summary>
-    private static void Pin(Phone p)
+    /// <summary>Playing starts or stops: the position counted on so far becomes the shown one.</summary>
+    private static void Freeze(Phone p)
     {
         var s = p.State;
-        if (s.State != "playing") return;
+        if (s.State == "playing") s.Position = Math.Clamp(s.Position + (DateTime.UtcNow - p.StateAt).TotalSeconds, 0, s.Duration > 0 ? s.Duration : double.MaxValue);
         p.StateAt = DateTime.UtcNow;
     }
 
@@ -240,7 +247,7 @@ internal static class Remote
             Player.PauseHere();
             if (q.Items.Count > 0) SendTo(name, new LinkCommand { Do = "take", Queue = q });
         }
-        _target = name;
+        Target(name);
         _givingSince = default;
         lock (Gate)
         {
@@ -259,7 +266,7 @@ internal static class Remote
     public static void SwitchHere()
     {
         if (_target is not { } name) return;
-        if (!Alive(name)) { _target = null; Raise(); return; }
+        if (!Alive(name)) { Target(null); Raise(); return; }
         SendTo(name, new LinkCommand { Do = "give" });
         _givingSince = DateTime.UtcNow;
     }
@@ -267,7 +274,7 @@ internal static class Remote
     /// <summary>The phone took the music from here (it asked with give): the controls go to it.</summary>
     public static void PlayingOn(string name)
     {
-        _target = name;
+        Target(name);
         _givingSince = default;
         Raise();
     }
@@ -276,7 +283,7 @@ internal static class Remote
     public static void PlayingHere()
     {
         if (_target is null) return;
-        _target = null;
+        Target(null);
         _givingSince = default;
         Raise();
     }
@@ -326,7 +333,7 @@ internal static class Remote
     public static void Forget(string name)
     {
         lock (Gate) Phones.Remove(name);
-        if (_target == name) _target = null;
+        if (_target == name) Target(null);
         Raise();
     }
 

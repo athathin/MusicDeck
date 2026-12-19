@@ -381,7 +381,7 @@ internal sealed partial class MainWindow : Window
     /// <summary>The devices button and the band: which device plays the music.</summary>
     private void UpdateDevice()
     {
-        var on = Remote.Target;
+        var on = Remote.Playing;
         _deviceStrip.Visibility = on is null ? Visibility.Collapsed : Visibility.Visible;
         _deviceStrip.Background = Ui.R("Accent");
         _deviceText.Text = on is null ? "" : "Playing on " + on;
@@ -401,7 +401,7 @@ internal sealed partial class MainWindow : Window
             item.Click += (_, _) => { if (!current) pick(); };
             return item;
         }
-        menu.Items.Add(Device("\uE7F4", "This PC", Remote.Target is null, Remote.SwitchHere));
+        menu.Items.Add(Device("\uE7F4", "This PC", Remote.Playing is null, Remote.SwitchHere));
         if (!Store.Current.PhoneLink)
         {
             var on = new MenuItem { Header = "Connect a phone…" };
@@ -411,8 +411,8 @@ internal sealed partial class MainWindow : Window
         else
         {
             var phones = Remote.Devices();
-            foreach (var name in phones) menu.Items.Add(Device("\uE8EA", name, Remote.Target == name, () => Remote.SwitchTo(name)));
-            if (Remote.Target is { } gone && !phones.Contains(gone)) menu.Items.Add(Device("\uE8EA", gone, true, () => { }));
+            foreach (var name in phones) menu.Items.Add(Device("\uE8EA", name, Remote.Playing == name, () => Remote.SwitchTo(name)));
+            if (Remote.Playing is { } gone && !phones.Contains(gone)) menu.Items.Add(Device("\uE8EA", gone, true, () => { }));
             if (phones.Count == 0)
                 menu.Items.Add(new MenuItem { Header = Store.Current.PairedPhones.Count == 0 ? "No phone paired yet" : "No phone around (open MusicDeck on it)", IsEnabled = false });
             var pair = new MenuItem { Header = Store.Current.PairedPhones.Count == 0 ? "Pair a phone…" : "Phone settings…" };
