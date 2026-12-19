@@ -13,6 +13,8 @@ Changed:
   the best it offers for free. Streams already play at the best quality.
 - Songs start sooner: the YouTube address of a song is looked up while you search and point at it, before you press play.
 - Volume levelling matches Spotify's default level (-14 LUFS, was -16), so songs no longer sound quieter.
+- A long title slides using far less processor (about a fifth of what it took), and not at all while MusicDeck is
+  minimized or in the tray.
 
 Fixed:
 - Clicking an earlier line in the lyrics played from a few seconds before it, so the lyrics were out of step:
@@ -20,6 +22,7 @@ Fixed:
   so the line clicked is the one that plays.
 - A song could stay on "loading" for minutes when YouTube held back its audio: if it hasn't started after 25 seconds,
   MusicDeck says so and plays the next song.
+- A long title in the player bar sometimes had too little room (the room the previous song's title needed).
 
 ## 0.4.0 (13 Dec 2026)
 

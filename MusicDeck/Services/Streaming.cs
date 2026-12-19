@@ -423,11 +423,12 @@ internal static partial class Streaming
         }
     }
 
-    private static readonly SemaphoreSlim Warming = new(2, 2);
+    private static readonly SemaphoreSlim Warming = new(3, 3);
 
     /// <summary>
     /// Looks up a streamed song's address ahead (a search's first results, a song the pointer rests on): yt-dlp takes a few
-    /// seconds, so the song starts that much sooner when it's played. Two at a time; failures are left for the real play.
+    /// seconds, so the song starts that much sooner when it's played. Three at a time, and more are dropped, not queued (a pointer
+    /// moving down a long list would line up a yt-dlp run per song); failures are left for the real play.
     /// </summary>
     public static void Warm(Song song)
     {
@@ -435,9 +436,9 @@ internal static partial class Streaming
         var key = song.StreamId + "|" + StreamFormat;
         lock (Resolved)
             if (Asking.ContainsKey(key) || Resolved.TryGetValue(key, out var r) && r.Until > DateTime.UtcNow) return;
+        if (!Warming.Wait(0)) return;
         _ = Task.Run(async () =>
         {
-            await Warming.WaitAsync();
             try { await AudioUrl(song.StreamId); }
             catch { }
             finally { Warming.Release(); }

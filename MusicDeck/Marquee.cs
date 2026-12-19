@@ -13,13 +13,35 @@ internal sealed class Marquee : Canvas
 {
     public TextBlock Block { get; } = new() { TextWrapping = TextWrapping.NoWrap };
     private readonly TranslateTransform _move = new();
+    // the waits are a timer, not part of an endless animation: WPF draws every frame while an animation runs, so the
+    // title only animates while it moves (and not at all while it can't be seen: MusicDeck in the tray, minimized)
+    private readonly System.Windows.Threading.DispatcherTimer _wait = new() { Interval = Pause };
+    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(2.5), Back = TimeSpan.FromSeconds(0.8);
+    private double _over;
+    private bool _atEnd;
+    private Window? _window;
 
     public Marquee()
     {
         ClipToBounds = true;
         Block.RenderTransform = _move;
+        // drawn once into a bitmap that then only moves: redrawing the text at every frame of a slide cost about a fifth
+        // of a processor core (measured with two titles sliding)
+        Block.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
         Children.Add(Block);
         SizeChanged += (_, _) => Restart();
+        IsVisibleChanged += (_, _) => Restart();
+        _wait.Tick += (_, _) => Step();
+        Loaded += (_, _) =>
+        {
+            if (_window is null && Window.GetWindow(this) is { } w)
+            {
+                _window = w;
+                w.StateChanged += (_, _) => Restart();
+            }
+            Restart();
+        };
+        Unloaded += (_, _) => _wait.Stop();
     }
 
     public string Text
@@ -29,6 +51,10 @@ internal sealed class Marquee : Canvas
         {
             if (Block.Text == value) return;
             Block.Text = value;
+            // a fitted Marquee asks for no width, so a new text changes nothing its parent would notice: the row it's in
+            // (TitleRow) is told, else it kept the last title's width
+            InvalidateMeasure();
+            (VisualTreeHelper.GetParent(this) as UIElement)?.InvalidateMeasure();
             Restart();
         }
     }
@@ -39,26 +65,32 @@ internal sealed class Marquee : Canvas
         return new Size(double.IsInfinity(constraint.Width) ? Block.DesiredSize.Width : 0, Block.DesiredSize.Height);
     }
 
+    /// <summary>Back to the start; then, if the text is too long and can be seen: wait, slide to the end at an easy reading
+    /// speed, wait, slide back, and again.</summary>
     private void Restart()
     {
+        _wait.Stop();
         _move.BeginAnimation(TranslateTransform.XProperty, null);
         _move.X = 0;
+        _atEnd = false;
         Block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var over = Block.DesiredSize.Width - ActualWidth;
-        if (ActualWidth <= 0 || over <= 2) return;
-        // wait, slide to the end at an easy reading speed, wait, slide back
-        var slide = TimeSpan.FromSeconds(Math.Max(1.5, over / 32));
-        var wait = TimeSpan.FromSeconds(2.5);
-        var a = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
-        var t = wait;
-        a.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(t)));
-        t += slide;
-        a.KeyFrames.Add(new EasingDoubleKeyFrame(-over - 4, KeyTime.FromTimeSpan(t), new SineEase { EasingMode = EasingMode.EaseInOut }));
-        t += wait;
-        a.KeyFrames.Add(new LinearDoubleKeyFrame(-over - 4, KeyTime.FromTimeSpan(t)));
-        t += TimeSpan.FromSeconds(0.8);
-        a.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(t), new SineEase { EasingMode = EasingMode.EaseInOut }));
+        _over = Block.DesiredSize.Width - ActualWidth;
+        if (ActualWidth <= 0 || _over <= 2 || !IsVisible || _window?.WindowState == WindowState.Minimized) return;
+        _wait.Interval = Pause;
+        _wait.Start();
+    }
+
+    /// <summary>The wait is over: slide one way, then wait again.</summary>
+    private void Step()
+    {
+        _wait.Stop();
+        var slide = _atEnd ? Back : TimeSpan.FromSeconds(Math.Max(1.5, _over / 32));
+        _atEnd = !_atEnd;
+        var a = new DoubleAnimation(_atEnd ? -_over - 4 : 0, new Duration(slide)) { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        Timeline.SetDesiredFrameRate(a, 30);   // smooth enough for a slow slide, half the frames
         _move.BeginAnimation(TranslateTransform.XProperty, a);
+        _wait.Interval = slide + Pause;
+        _wait.Start();
     }
 }
 

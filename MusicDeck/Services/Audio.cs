@@ -210,7 +210,7 @@ internal sealed class OpenTrack : IDisposable
         var gap = to - landing;
         if (gap <= TimeSpan.FromMilliseconds(5) || gap > TimeSpan.FromSeconds(30)) return;
         var left = (long)(gap.TotalSeconds * Rate) * 2;
-        var skip = new float[Math.Min(left, Rate)];
+        var skip = new float[Math.Min(left, 8192)];   // (small: a buffer of a second went on the large object heap at every seek)
         while (left > 0)
         {
             var n = _samples.Read(skip, 0, (int)Math.Min(left, skip.Length));
