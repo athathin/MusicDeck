@@ -35,7 +35,14 @@ internal static class Player
     /// <summary>A song couldn't be played (message for the user).</summary>
     public static event Action<string>? Problem;
 
-    private static PlayState _state = PlayState.Stopped;
+    private static PlayState _state
+    {
+        get;
+        set { field = value; RunClock(); }
+    } = PlayState.Stopped;
+
+    /// <summary>The clock runs only while there's something to time: a song playing, or the sleep timer.</summary>
+    private static void RunClock() => Clock.IsEnabled = _state == PlayState.Playing || SleepAt is not null;
 
     // what the controls show: this PC's player, or the phone's while the music plays there (see Remote)
     public static PlayState State => Remote.Active ? Remote.State : _state;
@@ -82,7 +89,7 @@ internal static class Player
     public static TimeSpan LocalDuration => TheFeed.Current is { } t && t.Song == LocalCurrent ? t.Duration : TimeSpan.FromSeconds(LocalCurrent?.Seconds ?? 0);
 
     /// <summary>When the sleep timer stops the music (null = off).</summary>
-    public static DateTime? SleepAt { get; private set; }
+    public static DateTime? SleepAt { get; private set { field = value; RunClock(); } }
     /// <summary>The sleep timer stops the music when this song ends.</summary>
     public static bool SleepAfterSong { get; private set; }
 
@@ -95,7 +102,6 @@ internal static class Player
         ApplySettings();
         TheFeed.Ended += (finished, joined) => _ui.BeginInvoke(() => Ended(finished, joined));
         Clock.Tick += (_, _) => Tick();
-        Clock.Start();
         Store.Changed += () => _ui.BeginInvoke(ApplySettings);
         Restore();
     }
@@ -919,9 +925,7 @@ internal static class Player
     private static void Save()
     {
         _lastSave = DateTime.UtcNow;
-        var items = _queue.Select(Encode).ToList();
-        var index = _index;
-        var pos = LocalPosition.TotalSeconds;
+        var (items, index, pos) = Place();
         Store.Update(s =>
         {
             s.Queue = items;
@@ -930,10 +934,16 @@ internal static class Player
         });
     }
 
-    /// <summary>Saves where we are in the song now and then while playing (so a restart picks up there).</summary>
+    /// <summary>What a restart needs: the queue, the song and the place in it.</summary>
+    private static (List<string> Items, int Index, double Position) Place() => ([.. _queue.Select(Encode)], _index, LocalPosition.TotalSeconds);
+
+    /// <summary>Saves where we are in the song now and then (so a restart picks up there); paused, there's nothing new to save.</summary>
     public static void SavePosition()
     {
         if (LocalCurrent is null || DateTime.UtcNow - _lastSave < TimeSpan.FromSeconds(15)) return;
+        var (items, index, pos) = Place();
+        var saved = Store.Current;
+        if (pos == saved.PositionSeconds && index == saved.QueueIndex && items.SequenceEqual(saved.Queue)) { _lastSave = DateTime.UtcNow; return; }
         Save();
     }
 

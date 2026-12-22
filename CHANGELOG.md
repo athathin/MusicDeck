@@ -3,6 +3,12 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.5.5 (22 Dec 2026)
+
+Changed:
+- MusicDeck rests while nothing plays: it uses about half the processor time it did with a paused song, and no longer saves its settings
+  every 15 seconds when nothing changed.
+
 ## 0.5.4 (22 Dec 2026)
 
 Fixed:

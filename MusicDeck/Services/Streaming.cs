@@ -186,7 +186,8 @@ internal static partial class Streaming
                 // the folder build can't update itself: compare versions and fetch the new one
                 var mine = (await Run(["--version"], TimeSpan.FromSeconds(30))).Trim();
                 using var req = new HttpRequestMessage(HttpMethod.Head, "https://github.com/yt-dlp/yt-dlp/releases/latest");
-                using var resp = await new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }).SendAsync(req);
+                using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+                using var resp = await http.SendAsync(req);
                 var latest = resp.Headers.Location?.ToString().Split('/').LastOrDefault();
                 if (latest is { Length: > 0 } && latest != mine) await Install();
             }
