@@ -3,6 +3,12 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.5.3 (22 Dec 2026)
+
+Fixed:
+- An update whose download stalls no longer keeps MusicDeck from opening: after 30 seconds without any data it gives up, MusicDeck starts
+  as it is, and the update is tried again later.
+
 ## 0.5.2 (19 Dec 2026)
 
 Fixed:
