@@ -50,8 +50,7 @@ internal static class Duplicates
     {
         var drop = others.Where(s => s.Id != keep.Id && !s.IsStream).ToList();
         var ids = drop.Select(s => s.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var list in Playlists.All().Where(p => p.Songs.Any(s => ids.Contains(s.Id))))
-            Playlists.Write(list.Name, list.Songs.Select(s => ids.Contains(s.Id) ? keep : s));
+        Playlists.Replace(s => ids.Contains(s.Id), keep);
         var keptLrc = Path.ChangeExtension(keep.Id, ".lrc");
         var gone = 0;
         foreach (var s in drop)

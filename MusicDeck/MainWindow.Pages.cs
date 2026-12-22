@@ -282,12 +282,7 @@ internal sealed partial class MainWindow
                 var name = open.Name;
                 var items = new List<Control>
                 {
-                    Ui.Item(rows.Count == 1 ? "Remove from this playlist" : $"Remove these {rows.Count} from this playlist", () =>
-                    {
-                        var current = Playlists.Get(name)?.Songs ?? [];
-                        foreach (var r in rows.OrderByDescending(r => r)) if (r < current.Count) current.RemoveAt(r);
-                        Playlists.Write(name, current);
-                    }, glyph: "")
+                    Ui.Item(rows.Count == 1 ? "Remove from this playlist" : $"Remove these {rows.Count} from this playlist", () => Playlists.RemoveAt(name, [.. rows]), glyph: "")
                 };
                 if (rows.Count == 1)
                 {

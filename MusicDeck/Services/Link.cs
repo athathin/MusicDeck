@@ -46,7 +46,7 @@ internal sealed class LinkSong
             try
             {
                 var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(Store.Current.MusicPath, Path.Replace('/', System.IO.Path.DirectorySeparatorChar)));
-                if (full.StartsWith(Store.Current.MusicPath, StringComparison.OrdinalIgnoreCase) && File.Exists(full)) return Library.Get(full) ?? Library.Read(full);
+                if (full.StartsWith(System.IO.Path.TrimEndingDirectorySeparator(Store.Current.MusicPath) + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(full)) return Library.Get(full) ?? Library.Read(full);
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
         }

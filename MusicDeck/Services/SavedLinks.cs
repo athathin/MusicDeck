@@ -13,7 +13,7 @@ internal static class SavedLinks
 {
     private static readonly object Gate = new();
     private static string? _readFrom;
-    private static DateTime _readStamp;
+    private static (DateTime, int) _readStamp;
     private static Dictionary<string, (string Id, long At)> _map = new(StringComparer.OrdinalIgnoreCase);
 
     public static string FolderFor(string music) => Path.Combine(music, ".musicdeck", "saved");
@@ -50,9 +50,8 @@ internal static class SavedLinks
     private static Dictionary<string, (string Id, long At)> Load(string music)
     {
         var folder = FolderFor(music);
-        var stamp = Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder, "*.tsv").Select(File.GetLastWriteTimeUtc).DefaultIfEmpty().Max()
-            : DateTime.MinValue;
+        // (not only the newest time: SyncDeck brings another device's file with the time it was written there)
+        var stamp = Paths.Stamp(folder, "*.tsv");
         if (_readFrom == music && stamp == _readStamp) return _map;
         var map = new Dictionary<string, (string Id, long At)>(StringComparer.OrdinalIgnoreCase);
         if (Directory.Exists(folder))

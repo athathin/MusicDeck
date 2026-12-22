@@ -191,46 +191,65 @@ internal static class Playlists
     /// </summary>
     public static void Write(string name, IEnumerable<Song> songs, (string Source, IEnumerable<string> Seen)? follow = null, string? folder = null)
     {
+        lock (Gate) Save(name, songs, follow, folder);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Changes a playlist's songs, read and written in one go: a download finishing while you edit (it puts its file into the
+    /// playlists, on its own thread) neither undoes the edit nor is undone by it. Null from <paramref name="change"/> = nothing to do.
+    /// </summary>
+    private static void Edit(string name, Func<List<Song>, IEnumerable<Song>?> change, string? folder = null)
+    {
         lock (Gate)
         {
-            Directory.CreateDirectory(Folder);
-            var sb = new StringBuilder("#EXTM3U\n");
-            string? source;
-            IEnumerable<string> seen;
-            var before = (follow is null || folder is null) && File.Exists(FileOf(name)) ? Read(FileOf(name)) : null;
-            if (follow is { } f) (source, seen) = (f.Source, f.Seen);
-            else if (before is { Source: { } old }) (source, seen) = (old, before.Seen);
-            else (source, seen) = (null, []);
-            folder ??= before?.Folder ?? "";
-            if (folder.Length > 0) sb.Append(FolderTag).Append(folder.Replace('\n', ' ').Trim()).Append('\n');
-            if (source is { Length: > 0 })
-            {
-                sb.Append(SourceTag).Append(source).Append('\n');
-                sb.Append(SeenTag).Append(string.Join(',', seen)).Append('\n');
-            }
-            foreach (var s in songs)
-            {
-                var label = s.Artist.Length > 0 ? s.Artist + " - " + s.Title : s.Title;
-                sb.Append("#EXTINF:").Append(((int)Math.Round(s.Seconds)).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(',').Append(label.Replace('\n', ' ')).Append('\n');
-                sb.Append(s.IsStream ? Streaming.Link(s.StreamId) : System.IO.Path.GetRelativePath(Folder, s.Id).Replace('\\', '/')).Append('\n');
-            }
-            Paths.WriteAtomic(FileOf(name), sb.ToString());
-            _favorites = null;
+            if (change(Get(name)?.Songs ?? []) is not { } songs) return;
+            Save(name, songs, null, folder);
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>The work of <see cref="Write"/>, inside the lock.</summary>
+    private static void Save(string name, IEnumerable<Song> songs, (string Source, IEnumerable<string> Seen)? follow, string? folder)
+    {
+        Directory.CreateDirectory(Folder);
+        var sb = new StringBuilder("#EXTM3U\n");
+        string? source;
+        IEnumerable<string> seen;
+        var before = (follow is null || folder is null) && File.Exists(FileOf(name)) ? Read(FileOf(name)) : null;
+        if (follow is { } f) (source, seen) = (f.Source, f.Seen);
+        else if (before is { Source: { } old }) (source, seen) = (old, before.Seen);
+        else (source, seen) = (null, []);
+        folder ??= before?.Folder ?? "";
+        if (folder.Length > 0) sb.Append(FolderTag).Append(folder.Replace('\n', ' ').Trim()).Append('\n');
+        if (source is { Length: > 0 })
+        {
+            sb.Append(SourceTag).Append(source).Append('\n');
+            sb.Append(SeenTag).Append(string.Join(',', seen)).Append('\n');
+        }
+        foreach (var s in songs)
+        {
+            var label = s.Artist.Length > 0 ? s.Artist + " - " + s.Title : s.Title;
+            sb.Append("#EXTINF:").Append(((int)Math.Round(s.Seconds)).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(',').Append(label.Replace('\n', ' ')).Append('\n');
+            sb.Append(s.IsStream ? Streaming.Link(s.StreamId) : System.IO.Path.GetRelativePath(Folder, s.Id).Replace('\\', '/')).Append('\n');
+        }
+        Paths.WriteAtomic(FileOf(name), sb.ToString());
+        _favorites = null;
     }
 
     /// <summary>A streamed song was saved: every playlist with its YouTube link gets the file instead.</summary>
     public static void ReplaceStream(string streamId, string path)
     {
-        Song? file = null;
-        foreach (var list in All())
-        {
-            if (!list.Songs.Any(s => s.IsStream && s.StreamId == streamId)) continue;
-            file ??= Library.Get(path) ?? Library.Read(path);
-            if (file is null) return;
-            Write(list.Name, list.Songs.Select(s => s.IsStream && s.StreamId == streamId ? file : s));
-        }
+        bool Is(Song s) => s.IsStream && s.StreamId == streamId;
+        if (!All().Any(p => p.Songs.Any(Is))) return;
+        if ((Library.Get(path) ?? Library.Read(path)) is { } file) Replace(Is, file);
+    }
+
+    /// <summary>Every playlist naming a song that <paramref name="match"/> picks names <paramref name="with"/> instead.</summary>
+    public static void Replace(Func<Song, bool> match, Song with)
+    {
+        foreach (var list in All().Where(p => p.Songs.Any(match)))
+            Edit(list.Name, songs => songs.Any(match) ? songs.Select(s => match(s) ? with : s) : null);
     }
 
     /// <summary>A free playlist name: <paramref name="name"/>, or with " 2", " 3"... after it.</summary>
@@ -265,9 +284,13 @@ internal static class Playlists
         var have = new HashSet<string>(list.Songs.Where(s => s.IsStream).Select(s => s.StreamId));
         var keys = new HashSet<string>(list.Songs.Select(s => s.Key));
         var added = songs.Where(s => !list.Seen.Contains(s.StreamId) && !have.Contains(s.StreamId) && !keys.Contains(s.Key)).ToList();
-        var current = Get(name);   // changed meanwhile? use the newest
-        if (current is null) return 0;
-        Write(name, current.Songs.Concat(added), (source, current.Seen.Union(songs.Select(s => s.StreamId))));
+        lock (Gate)
+        {
+            var current = Get(name);   // changed meanwhile? use the newest
+            if (current is null) return 0;
+            Save(name, current.Songs.Concat(added), (source, current.Seen.Union(songs.Select(s => s.StreamId))), null);
+        }
+        Changed?.Invoke();
         return added.Count;
     }
 
@@ -290,29 +313,25 @@ internal static class Playlists
 
     public static void Create(string name, IEnumerable<Song>? songs = null) => Write(name.Trim(), songs ?? []);
 
-    public static void Add(string name, IEnumerable<Song> songs)
-    {
-        var current = Get(name)?.Songs ?? [];
-        Write(name, current.Concat(songs));
-    }
+    public static void Add(string name, IEnumerable<Song> songs) => Edit(name, current => current.Concat(songs));
 
-    public static void RemoveAt(string name, int index)
+    /// <summary>Takes out the songs at these places.</summary>
+    public static void RemoveAt(string name, params int[] rows) => Edit(name, current =>
     {
-        var current = Get(name)?.Songs ?? [];
-        if (index < 0 || index >= current.Count) return;
-        current.RemoveAt(index);
-        Write(name, current);
-    }
+        var before = current.Count;
+        foreach (var r in rows.Distinct().OrderDescending())
+            if (r >= 0 && r < current.Count) current.RemoveAt(r);
+        return current.Count < before ? current : null;
+    });
 
-    public static void Move(string name, int from, int to)
+    public static void Move(string name, int from, int to) => Edit(name, current =>
     {
-        var current = Get(name)?.Songs ?? [];
-        if (from < 0 || from >= current.Count || to < 0 || to >= current.Count || from == to) return;
+        if (from < 0 || from >= current.Count || to < 0 || to >= current.Count || from == to) return null;
         var s = current[from];
         current.RemoveAt(from);
         current.Insert(to, s);
-        Write(name, current);
-    }
+        return current;
+    });
 
     /// <summary>The folders playlists are grouped under, by name.</summary>
     public static List<string> Folders(IEnumerable<Playlist>? lists = null) =>
@@ -321,13 +340,13 @@ internal static class Playlists
     /// <summary>Puts a playlist in a folder ("" takes it out).</summary>
     public static void SetFolder(string name, string folder)
     {
-        if (Get(name) is { } p) Write(name, p.Songs, folder: folder.Trim());
+        if (Exists(name)) Edit(name, songs => songs, folder.Trim());
     }
 
     /// <summary>Renames a folder ("" ungroups its playlists).</summary>
     public static void RenameFolder(string folder, string newName)
     {
-        foreach (var p in All().Where(p => p.Folder.Equals(folder, StringComparison.CurrentCultureIgnoreCase))) Write(p.Name, p.Songs, folder: newName.Trim());
+        foreach (var p in All().Where(p => p.Folder.Equals(folder, StringComparison.CurrentCultureIgnoreCase))) SetFolder(p.Name, newName);
     }
 
     public static void Rename(string name, string newName)
@@ -371,10 +390,12 @@ internal static class Playlists
 
     public static void SetFavorite(Song song, bool on)
     {
-        var list = Get(FavoritesName)?.Songs ?? [];
-        list.RemoveAll(s => s.Key == song.Key);
-        if (on) list.Add(song);
-        Write(FavoritesName, list);
+        Edit(FavoritesName, list =>
+        {
+            list.RemoveAll(s => s.Key == song.Key);
+            if (on) list.Add(song);
+            return list;
+        });
     }
 
     // ---------- smart lists ----------

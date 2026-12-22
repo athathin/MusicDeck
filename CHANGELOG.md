@@ -3,6 +3,13 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.5.4 (22 Dec 2026)
+
+Fixed:
+- Changing a playlist at the moment a download finished could lose one of the two changes: both now stay.
+- A song saved on your other device could be missed until MusicDeck was restarted, when its list arrived through SyncDeck with an older
+  time.
+
 ## 0.5.3 (22 Dec 2026)
 
 Fixed:
