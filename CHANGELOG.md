@@ -3,6 +3,11 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## 0.5.6 (23 Dec 2026)
+
+New:
+- Settings › System › Shortcuts: switches that put MusicDeck on the desktop and in the Start menu, or take it away again.
+
 ## 0.5.5 (22 Dec 2026)
 
 Changed:
