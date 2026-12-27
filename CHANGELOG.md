@@ -3,6 +3,11 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
+## Next
+
+New:
+- Folders and "Show in folder" open in the program you use for folders, if that isn't File Explorer.
+
 ## 0.5.7 (24 Dec 2026)
 
 Security:

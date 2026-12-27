@@ -17,6 +17,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (FolderWindow.Asked(args)) return 0;
         Updater.Init("MusicDeck", Paths.Data, args, enabled: Environment.GetEnvironmentVariable("MUSICDECK_DATA") is not { Length: > 0 });
 
         if (args.Contains("--quit", StringComparer.OrdinalIgnoreCase)) { QuitRunning(); return 0; }
@@ -372,7 +373,7 @@ internal sealed class App : Application
     {
         try
         {
-            if (File.Exists(file)) Process.Start("explorer.exe", $"/select,\"{file}\"");
+            if (File.Exists(file)) FolderWindow.Show(file);
             else OpenFolder(Path.GetDirectoryName(file)!);
         }
         catch (Exception e) { Log.Write(e, "Show in folder"); }
