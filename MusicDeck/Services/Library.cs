@@ -92,7 +92,7 @@ internal static class Library
         try
         {
             if (File.Exists(Paths.Library))
-                foreach (var s in JsonSerializer.Deserialize<List<Song>>(File.ReadAllText(Paths.Library)) ?? [])
+                foreach (var s in DeckUpdates.SafeFile.Load(Paths.Library, f => JsonSerializer.Deserialize<List<Song>>(File.ReadAllText(f))) ?? [])
                     _songs[s.Id] = s;
         }
         catch (Exception e) { Log.Write(e, "Library"); }

@@ -203,6 +203,7 @@ internal static partial class Spotify
     // ---------- playing a Spotify song from its match ----------
 
     private static Dictionary<string, Song>? _matches;
+    private static readonly object MatchesLock = new();
     private static string MatchFile => Path.Combine(Paths.Data, "spotify-matches.json");
 
     /// <summary>
@@ -214,7 +215,7 @@ internal static partial class Spotify
         if (!song.Id.StartsWith(Streaming.SpotifyPrefix, StringComparison.Ordinal)) return song;
         var mine = Library.All().FirstOrDefault(s => s.NameKey == song.NameKey);
         if (mine is not null) return mine;
-        lock (MatchFile)
+        lock (MatchesLock)
         {
             _matches ??= LoadMatches();
             if (_matches.TryGetValue(song.Id, out var known)) return known;
@@ -227,7 +228,7 @@ internal static partial class Spotify
             var found = onSoundCloud ? await SoundCloud.Search(query, 6, cancel) : await Streaming.Search(query, 6, "youtube", cancel);
             if (found.Count == 0 && onSoundCloud) found = await Streaming.Search(query, 6, "youtube", cancel);
             var best = Best(song, found) ?? throw new IOException($"Couldn't find \"{song.Artist} - {song.Title}\" to play.");
-            lock (MatchFile)
+            lock (MatchesLock)
             {
                 _matches![song.Id] = best;
                 try { Paths.WriteAtomic(MatchFile, JsonSerializer.Serialize(_matches, Paths.Json)); } catch (Exception e) { Log.Write(e, "Spotify matches"); }
@@ -275,7 +276,7 @@ internal static partial class Spotify
     {
         try
         {
-            if (File.Exists(MatchFile)) return JsonSerializer.Deserialize<Dictionary<string, Song>>(File.ReadAllText(MatchFile)) ?? [];
+            if (File.Exists(MatchFile)) return DeckUpdates.SafeFile.Load(MatchFile, f => JsonSerializer.Deserialize<Dictionary<string, Song>>(File.ReadAllText(f))) ?? [];
         }
         catch (Exception e) { Log.Write(e, "Spotify matches"); }
         return [];
@@ -284,7 +285,7 @@ internal static partial class Spotify
     /// <summary>Forgets a match that doesn't play (found again next time).</summary>
     public static void ForgetMatch(string spotifyId)
     {
-        lock (MatchFile)
+        lock (MatchesLock)
         {
             _matches ??= LoadMatches();
             if (_matches.Remove(spotifyId))
@@ -292,7 +293,7 @@ internal static partial class Spotify
         }
     }
 
-    internal static void ResetMatches() { lock (MatchFile) _matches = null; }
+    internal static void ResetMatches() { lock (MatchesLock) _matches = null; }
 
     private static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 

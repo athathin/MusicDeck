@@ -335,6 +335,8 @@ internal static class Player
         _counted = false;
         _resumeAt = from ?? TimeSpan.Zero;
         var song = _queue[i];
+        // (counts for the prepared song too: a song still opening from before that fails must not stop this one)
+        var ticket = Interlocked.Increment(ref _opening);
         // the prepared next song is this one: use it
         if (_preparedFor == song.Id && TheFeed.Next is { } ready && ready.Song.Id == song.Id && from is null)
         {
@@ -346,7 +348,6 @@ internal static class Player
         _state = PlayState.Loading;
         TheFeed.Play(null);
         Changed?.Invoke();
-        var ticket = Interlocked.Increment(ref _opening);
         Task.Run(async () =>
         {
             try
@@ -394,6 +395,7 @@ internal static class Player
             return;
         }
         _state = PlayState.Playing;
+        _failuresInARow = 0;
         Save();
         Changed?.Invoke();
         PrepareNext();

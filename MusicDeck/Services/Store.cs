@@ -48,7 +48,7 @@ internal static class Paths
     public static void Recycle(string path)
     {
         if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MUSICDECK_DATA"))) { File.Delete(path); return; }
-        Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        if (!DeckUpdates.RecycleBin.Delete(path)) throw new IOException($"{Path.GetFileName(path)} couldn't be moved to the Recycle Bin.");
     }
 
     public static string Settings => Path.Combine(Data, "settings.json");
@@ -213,7 +213,7 @@ internal static class Store
     {
         try
         {
-            if (File.Exists(Paths.Settings) && JsonSerializer.Deserialize<Settings>(File.ReadAllText(Paths.Settings)) is { } s)
+            if (File.Exists(Paths.Settings) && DeckUpdates.SafeFile.Load(Paths.Settings, f => JsonSerializer.Deserialize<Settings>(File.ReadAllText(f))) is { } s)
             {
                 if (!s.BestQualityOnce)
                 {

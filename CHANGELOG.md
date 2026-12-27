@@ -3,10 +3,15 @@
 What changed in each version of MusicDeck. The newest version is always on the
 [releases page](https://github.com/athathin/MusicDeck/releases/latest), and MusicDeck installs it by itself (Settings › System).
 
-## Next
+## 0.5.8 (27 Dec 2026)
 
 New:
 - Folders and "Show in folder" open in the program you use for folders, if that isn't File Explorer.
+
+Fixed:
+- A settings or data file that another program holds open for a moment no longer makes MusicDeck start empty, and a damaged one is kept as a copy.
+- Songs on a drive without a Recycle Bin are no longer deleted for good without asking.
+- A song that fails to open just after you moved on no longer stops the one that is playing.
 
 ## 0.5.7 (24 Dec 2026)
 

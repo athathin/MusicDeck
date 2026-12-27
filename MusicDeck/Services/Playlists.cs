@@ -24,7 +24,7 @@ internal static class Stats
         try
         {
             _all = File.Exists(Paths.Stats)
-                ? JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(Paths.Stats)) ?? []
+                ? DeckUpdates.SafeFile.Load(Paths.Stats, f => JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(f))) ?? []
                 : [];
         }
         catch (Exception e)
